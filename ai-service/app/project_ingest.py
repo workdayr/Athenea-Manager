@@ -96,7 +96,8 @@ def extract_pdf_text(path: Path) -> str:
     for page in reader.pages:
         try:
             text = page.extract_text() or ""
-        except Exception:  # noqa: BLE001 - una página dañada no invalida el PDF
+        except Exception as exc:  # noqa: BLE001 - una página dañada no invalida el PDF
+            log.warning("No se pudo extraer una página de %s: %s", path, exc)
             continue
         if text.strip():
             parts.append(text.strip())
@@ -114,10 +115,9 @@ async def fetch_pending(
     limit: int = 20,
     exclude: list[int] | None = None,
 ) -> list[ProjectSource]:
-    async with pool.connection() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(PENDING_SQL, (exclude or [], limit))
-            rows = await cur.fetchall()
+    async with pool.connection() as conn, conn.cursor() as cur:
+        await cur.execute(PENDING_SQL, (exclude or [], limit))
+        rows = await cur.fetchall()
 
     return [
         ProjectSource(
@@ -136,10 +136,9 @@ async def fetch_one(
     pool: AsyncConnectionPool,
     document_id: int,
 ) -> ProjectSource | None:
-    async with pool.connection() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(SINGLE_SQL, (document_id,))
-            row = await cur.fetchone()
+    async with pool.connection() as conn, conn.cursor() as cur:
+        await cur.execute(SINGLE_SQL, (document_id,))
+        row = await cur.fetchone()
 
     if not row:
         return None
@@ -227,16 +226,15 @@ async def ingest_project_document(
                 )
             )
 
-    async with pool.connection() as conn:
-        async with conn.transaction():
-            await conn.execute(
-                "DELETE FROM ai.chunks WHERE source_type = %s AND source_id = %s",
-                ("project_document", str(source.document_id)),
-            )
-            if rows:
-                async with conn.cursor() as cur:
-                    await cur.executemany(
-                        """
+    async with pool.connection() as conn, conn.transaction():
+        await conn.execute(
+            "DELETE FROM ai.chunks WHERE source_type = %s AND source_id = %s",
+            ("project_document", str(source.document_id)),
+        )
+        if rows:
+            async with conn.cursor() as cur:
+                await cur.executemany(
+                    """
                         INSERT INTO ai.chunks (
                           source_type, source_id, project_id, document_title,
                           document_type, section, page, chunk_index, content,
@@ -245,8 +243,8 @@ async def ingest_project_document(
                           %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector
                         )
                         """,
-                        rows,
-                    )
+                    rows,
+                )
 
     return len(rows)
 
@@ -268,7 +266,7 @@ async def sync_project_documents(
             attempted.append(source.document_id)
             try:
                 await ingest_project_document(pool, ollama, settings, source)
-            except Exception:  # noqa: BLE001 - continúa con el siguiente
+            except Exception:
                 log.exception(
                     "Error indexando ProjectDocument %s",
                     source.document_id,

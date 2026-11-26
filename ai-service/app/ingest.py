@@ -177,10 +177,9 @@ async def fetch_documents(
         ORDER BY "updatedAt" DESC
     """.format(where='WHERE id = %s' if document_id else "")
 
-    async with pool.connection() as conn:
-        async with conn.cursor(row_factory=dict_row) as cur:
-            await cur.execute(query, (document_id,) if document_id else ())
-            rows = await cur.fetchall()
+    async with pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, (document_id,) if document_id else ())
+        rows = await cur.fetchall()
 
     return [
         SourceDocument(
@@ -241,16 +240,15 @@ async def ingest_document(
                 )
             )
 
-    async with pool.connection() as conn:
-        async with conn.transaction():
-            await conn.execute(
-                "DELETE FROM ai.chunks WHERE source_type = %s AND source_id = %s",
-                ("institutional_document", document.id),
-            )
-            if rows:
-                async with conn.cursor() as cur:
-                    await cur.executemany(
-                        """
+    async with pool.connection() as conn, conn.transaction():
+        await conn.execute(
+            "DELETE FROM ai.chunks WHERE source_type = %s AND source_id = %s",
+            ("institutional_document", document.id),
+        )
+        if rows:
+            async with conn.cursor() as cur:
+                await cur.executemany(
+                    """
                         INSERT INTO ai.chunks (
                           source_type, source_id, project_id, document_title,
                           document_type, section, page, chunk_index, content,
@@ -259,8 +257,8 @@ async def ingest_document(
                           %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector
                         )
                         """,
-                        rows,
-                    )
+                    rows,
+                )
 
     return len(rows)
 

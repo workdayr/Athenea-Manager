@@ -20,7 +20,7 @@ import asyncio
 import logging
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from psycopg_pool import AsyncConnectionPool
 
@@ -432,40 +432,39 @@ async def upsert_document(
     roles: list[str],
 ) -> str:
     normalized = normalize_roles(roles)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
-    async with pool.connection() as conn:
-        async with conn.cursor() as cur:
+    async with pool.connection() as conn, conn.cursor() as cur:
+        await cur.execute(
+            'SELECT id FROM "Document" WHERE title = %s LIMIT 1',
+            (title,),
+        )
+        existing = await cur.fetchone()
+
+        if existing:
+            document_id = str(existing["id"])
             await cur.execute(
-                'SELECT id FROM "Document" WHERE title = %s LIMIT 1',
-                (title,),
-            )
-            existing = await cur.fetchone()
-
-            if existing:
-                document_id = str(existing["id"])
-                await cur.execute(
-                    """
+                """
                     UPDATE "Document"
                        SET content = %s,
                            "roleAccess" = %s,
                            "updatedAt" = %s
                      WHERE id = %s
                     """,
-                    (content, normalized, now, document_id),
-                )
-                return document_id
+                (content, normalized, now, document_id),
+            )
+            return document_id
 
-            document_id = str(uuid.uuid4())
-            await cur.execute(
-                """
+        document_id = str(uuid.uuid4())
+        await cur.execute(
+            """
                 INSERT INTO "Document"
                   (id, title, content, "roleAccess", "createdAt", "updatedAt")
                 VALUES (%s, %s, %s, %s, %s, %s)
                 """,
-                (document_id, title, content, normalized, now, now),
-            )
-            return document_id
+            (document_id, title, content, normalized, now, now),
+        )
+        return document_id
 
 
 async def seed(pool: AsyncConnectionPool) -> list[str]:

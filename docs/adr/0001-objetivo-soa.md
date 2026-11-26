@@ -1,0 +1,114 @@
+# ADR 0001 — Objetivo SOA para Athenea Manager
+
+- **Estado:** aceptado
+- **Fecha:** 2026-11-25
+- **Rama:** `fix/soa`
+- **Contexto:** evaluación externa de la rama `develop` (informe `Athenea-Manager.pdf`)
+
+## Contexto
+
+El informe concluye que el sistema **no cumple el mínimo SOA** aunque tiene un
+servicio de IA bien aislado. El repositorio es un monolito modular NestJS
+(19 módulos de dominio, 24 modelos Prisma) más un microservicio FastAPI de RAG
+que comparte la base de datos con el monolito.
+
+Brechas verificadas en el código:
+
+| Brecha | Evidencia |
+| --- | --- |
+| `ai-service` lee tablas del backend | `ai-service/app/ingest.py` (`FROM "Document"`) y `app/project_ingest.py` (`FROM "ProjectDocument"`) |
+| `ai-service` no es desplegable | No hay `ai-service/Dockerfile`; Compose usa `host.docker.internal:8010` y rutas `D:\` |
+| Un solo servicio de dominio | Todo el dominio corre en un proceso y una BD |
+| BD local sin uso | `docker-compose.yml` mantiene un `postgres` que la app no usa (apunta a Neon) |
+| README del backend | `backend/README.md` es la plantilla de NestJS |
+| Sin CI | No existe `.github/`; las 55 suites no se ejecutan automáticamente |
+
+## Decisión
+
+Arquitectura objetivo:
+
+```
+Navegador
+   │ HTTPS
+   ▼
+Caddy (gateway) ──► web (Next.js, BFF)
+                        │ /api/*
+                        ▼
+                    api (NestJS, dominio) ──► Postgres athenea_core
+                        │
+                        ├──► documents-service ──► Postgres athenea_docs + volumen + ClamAV
+                        └──► ai-service ─────────► Postgres athenea_ai (pgvector) ──► ollama
+```
+
+Decisiones concretas:
+
+1. **`documents-service`** como segundo servicio de dominio (archivos +
+   antivirus). Posee sus propios blobs, metadatos y BD. El backend conserva la
+   metadata de dominio (`ProjectDocument`) y referencia el archivo por `file_id`.
+2. **Persistencia propia por servicio**: bases lógicas separadas
+   (`athenea_core`, `athenea_ai`, `athenea_docs`) con roles propios. En
+   producción, proyecto/base separada en Neon para la IA. Ningún servicio lee
+   tablas de otro.
+3. **Ingesta por push**: el backend envía contenido/metadatos a
+   `ai-service` (`POST /v1/index`) mediante una outbox transaccional. Se
+   eliminan las consultas cruzadas y el `sync` periódico que lee
+   `ProjectDocument`.
+4. **Caddy como punto de entrada único**. `ai-service`, `documents-service` y
+   `ollama` no publican puertos.
+5. **Todo Docker**: `Dockerfile` por servicio, `docker compose up -d --build`
+   levanta el stack completo en una máquina limpia.
+6. **Artefactos de IA fuera de la entrega**: `CLAUDE.md`, `AGENTS.md`,
+   `.devin/`, `.claude/`, `.cursor/`, `.agents/` se dejan de versionar
+   (`git rm --cached` + `.gitignore`), conservando copias locales.
+
+## Consecuencias
+
+- Más piezas que operar (3 servicios + gateway + Ollama), pero cada una con
+  contrato, BD y despliegue propios.
+- La consistencia de la indexación pasa a ser eventual (outbox con reintentos),
+  aceptable para un RAG.
+- El backend deja de escribir archivos y de hablar con ClamAV; las subidas
+  dependen de `documents-service` (fail-closed).
+- Se gana evidencia directa para cada criterio de la rúbrica SOA.
+
+## Plan de ejecución
+
+| Fase | Contenido | Prioridad |
+| --- | --- | --- |
+| F0 | Baseline, CI y este ADR | P0 |
+| F1 | BD propia de la IA + ingesta por push | P0 |
+| F2 | `ai-service` dockerizado + Ollama en Compose | P0 |
+| F3 | `documents-service` con BD y almacenamiento propios | P0 |
+| F4 | OpenAPI/SDL, versionado y errores comunes | P1 |
+| F5 | Caddy, descubrimiento por entorno y Compose limpio | P1 |
+| F6 | README real, ADRs, CHANGELOG y limpieza de artefactos | P1 |
+| F7 | Script de verificación y matriz de evidencia | P0 |
+
+## Baseline de F0 (2026-11-25)
+
+Comandos ejecutados en `fix/soa` antes de tocar arquitectura:
+
+| Componente | Comando | Resultado |
+| --- | --- | --- |
+| Backend | `pnpm lint` | OK |
+| Backend | `pnpm test` | 48 suites OK, 7 skipped; 362 tests OK, 39 skipped |
+| Backend | `pnpm build` | OK |
+| Frontend | `pnpm lint` | OK |
+| Frontend | `pnpm build` | OK (22 rutas) |
+| AI service | `uv run ruff check .` | 15 hallazgos corregidos (14 auto, 1 manual) |
+| AI service | `uv run pytest -q` | 5 pruebas nuevas de utilidades |
+| Compose | `docker compose -f docker-compose.yml config -q` | OK |
+
+`docker-compose.prod.yml` no se valida todavía: contiene la ruta `D:\Athenea\uploads`
+que se elimina en F2/F5.
+
+## Criterios de aceptación globales
+
+1. `rg 'FROM "Document"|FROM "ProjectDocument"' ai-service` no devuelve nada.
+2. Cada servicio arranca con su propia cadena de conexión y su propio rol.
+3. `docker compose up -d --build` levanta todo el stack y todos los
+   healthchecks quedan `healthy`.
+4. El navegador solo alcanza `web`/Caddy; `ai`, `documents` y `ollama` no
+   publican puertos.
+5. OpenAPI de `ai-service`/`documents-service` y SDL de GraphQL versionados.
+6. CI en verde en cada push a `fix/**` y en PR a `develop`.

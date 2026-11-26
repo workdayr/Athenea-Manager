@@ -30,6 +30,8 @@ from .models import IngestRequest, IngestResponse, QueryRequest, QueryResponse
 from .ollama import OllamaError
 from .project_ingest import (
     fetch_one as fetch_project_document,
+)
+from .project_ingest import (
     ingest_project_document,
     sync_project_documents,
 )
@@ -54,7 +56,7 @@ async def _sync_loop(app: FastAPI) -> None:
                 log.info("Sync de PDFs: %s documentos procesados.", processed)
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 - el sync nunca tumba el servicio
+        except Exception:
             log.exception("Error en el sync de PDFs de proyectos.")
         await asyncio.sleep(settings.ai_sync_interval_s)
 
@@ -161,11 +163,10 @@ async def health(request: Request) -> dict[str, Any]:
 
     if request.app.state.schema_ready:
         try:
-            async with pool.connection() as conn:
-                async with conn.cursor() as cur:
-                    await cur.execute("SELECT count(*) AS total FROM ai.chunks")
-                    row = await cur.fetchone()
-                    chunk_count = int(row["total"]) if row else 0
+            async with pool.connection() as conn, conn.cursor() as cur:
+                await cur.execute("SELECT count(*) AS total FROM ai.chunks")
+                row = await cur.fetchone()
+                chunk_count = int(row["total"]) if row else 0
         except Exception as exc:  # noqa: BLE001 - health no debe romperse
             log.warning("No se pudo contar ai.chunks: %s", exc)
 
