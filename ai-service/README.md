@@ -8,14 +8,14 @@ Ollama:
 | --- | --- |
 | Chat | `qwen3:8b` |
 | Embeddings | `qwen3-embedding:0.6b` (1024 dims) |
-| Vector store | Postgres + pgvector, esquema `ai`, tabla `ai.chunks` |
-| Puerto | `8010` (nunca se expone a Internet) |
+| Vector store | Postgres + pgvector, esquema `ai` (`ai.documents`, `ai.chunks`) |
+| Puerto | `8010` (solo red interna; nunca se expone a Internet) |
 
 Flujo de una consulta:
 
 ```
 Navegador → Next.js (/api/graphql) → NestJS (askAssistant)
-          → ai-service (/v1/query, X-AI-Token) → Ollama (127.0.0.1:11434)
+          → ai-service (/v1/query, X-AI-Token) → Ollama (red interna :11434)
 ```
 
 El backend calcula el alcance (rol + proyectos) y el microservicio aplica
@@ -24,13 +24,49 @@ habla con Ollama ni con este servicio.
 
 ## 1. Requisitos
 
+**Con Docker Compose (recomendado):**
+
+- Docker Desktop con Compose v2.
+- ~8 GB de RAM y ~7 GB de disco para los modelos.
+
+**Ejecución nativa (alternativa):**
+
 - Python 3.12 (no 3.13) instalado en `D:\AI\python`.
 - [uv](https://docs.astral.sh/uv/) instalado.
 - Ollama nativo en `D:\AI\ollama` con `qwen3:8b` y `qwen3-embedding:0.6b`.
-- Una base de datos **propia** del servicio (`athenea_ai`). No usa la base
-  del backend: el esquema `ai` y el corpus institucional le pertenecen.
 
-## 2. Instalación (PowerShell, todo en D:)
+En ambos casos el servicio usa una base de datos **propia** (`athenea_ai`).
+No usa la base del backend: el esquema `ai` y el corpus institucional le
+pertenecen.
+
+## 2. Docker Compose (recomendado)
+
+Desde la raíz del repo:
+
+```powershell
+Copy-Item ai-service/.env.example ai-service/.env
+# Edita ai-service/.env: AI_SERVICE_TOKEN debe coincidir con backend/.env
+docker compose up -d --build
+```
+
+- `ollama-init` descarga `qwen3:8b` y `qwen3-embedding:0.6b` la primera vez
+  (varios GB; sigue el progreso con `docker compose logs -f ollama-init`).
+- `ai` y `ollama` no publican puertos: `api` alcanza el RAG en
+  `http://ai:8010` por la red interna.
+- `AI_DATABASE_URL`, `OLLAMA_BASE_URL` y `AI_CONTENT_ALLOWED_ORIGINS` los
+  inyecta Compose; en el `.env` solo hace falta el token y los ajustes
+  opcionales de modelos.
+- Comprueba el estado con `docker compose ps`; `ai` queda `healthy` cuando
+  Ollama responde y el esquema `ai` está creado.
+
+Cargar el corpus institucional dentro del contenedor:
+
+```powershell
+docker compose exec ai python -m app.seed_documents
+docker compose exec ai python -m app.ingest --all
+```
+
+## 2b. Instalación nativa (alternativa)
 
 ```powershell
 $env:UV_CACHE_DIR   = 'D:\AI\cache\uv'
@@ -50,12 +86,17 @@ Copy-Item .env.example .env
 notepad .env
 ```
 
-Rellena:
+Con Docker Compose, Compose inyecta `AI_DATABASE_URL` y `OLLAMA_BASE_URL`;
+solo hay que rellenar:
+
+- `AI_SERVICE_TOKEN`: genera uno con `openssl rand -hex 32`
+  (o `-join ((1..64) | ForEach-Object { '{0:x}' -f (Get-Random -Max 16) })`).
+  Debe coincidir con `AI_SERVICE_TOKEN` de `backend/.env`.
+
+En ejecución nativa, además:
 
 - `AI_DATABASE_URL`: base **propia** del ai-service (`athenea_ai`), nunca la
   del backend. Local: `postgresql://ai_user:ai_dev_password@localhost:5433/athenea_ai`.
-- `AI_SERVICE_TOKEN`: genera uno con `openssl rand -hex 32`
-  (o `-join ((1..64) | ForEach-Object { '{0:x}' -f (Get-Random -Max 16) })`).
 - `AI_CONTENT_ALLOWED_ORIGINS`: orígenes desde los que se acepta
   `contentUrl` (backend nativo en `http://localhost:3001`; backend en
   Compose con el ai-service nativo en `http://localhost:3005`).
@@ -108,7 +149,7 @@ curl.exe -X POST http://127.0.0.1:8010/v1/index `
   -d '{\"sourceType\":\"project_document\",\"sourceId\":\"123\",\"projectId\":1,\"title\":\"Evidencia\",\"documentType\":\"Evidencia\",\"visibility\":\"team\",\"contentUrl\":\"http://localhost:3001/internal/ai/documents/project_document/123/content\"}'
 ```
 
-## 5. Arrancar el servicio
+## 5. Arranque nativo (alternativa)
 
 ```powershell
 uv run python -m app.main
@@ -123,7 +164,10 @@ Invoke-RestMethod http://127.0.0.1:8010/health | ConvertTo-Json -Depth 5
 `status` debe ser `ok`, con `chatModelPresent` y `embeddingModelPresent`
 en `true` y `chunks` mayor que 0.
 
-## 6. Autostart (Programador de tareas)
+## 6. Autostart nativo (Programador de tareas)
+
+Solo si ejecutas el servicio en el host. Con Docker Compose, el contenedor
+`ai` arranca con `restart: unless-stopped`.
 
 ```powershell
 $action = New-ScheduledTaskAction `
@@ -140,10 +184,10 @@ Register-ScheduledTask -TaskName 'Athenea ai-service' `
   -Description 'RAG local (Ollama + pgvector) para Athenea Manager'
 ```
 
-## 7. Firewall
+## 7. Firewall (solo ejecución nativa)
 
-El backend corre en Docker y llega al host por `host.docker.internal`.
-Permite el puerto solo desde la subred de Docker:
+Si el `ai-service` corre en el host y el backend en Docker, el backend llega
+por `host.docker.internal`. Permite el puerto solo desde la subred de Docker:
 
 ```powershell
 New-NetFirewallRule -DisplayName 'Athenea ai-service (Docker)' `

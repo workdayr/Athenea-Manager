@@ -122,7 +122,7 @@ jobs:
       # Compose exige que existan los `env_file` referenciados. En CI no hay
       # secretos, así que se crean vacíos solo para validar la sintaxis.
       - name: Crear env files vacíos
-        run: touch backend/.env frontend/.env
+        run: touch backend/.env frontend/.env ai-service/.env
 
       - name: Validar compose base
         run: docker compose -f docker-compose.yml config -q
@@ -137,6 +137,7 @@ jobs:
         service:
           - backend
           - frontend
+          - ai-service
     steps:
       - uses: actions/checkout@v4
 

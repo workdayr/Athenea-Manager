@@ -23,13 +23,11 @@ services:
       # F1-08: los archivos subidos deben sobrevivir a los reinicios y
       # entrar en el respaldo (ver docker/backup/README.md).
       UPLOAD_DIR: /app/uploads
-      # F2-08 / RF-018: el microservicio RAG corre nativo en el host
-      # (Windows, puerto 8010). El token llega por env_file.
-      AI_SERVICE_URL: http://host.docker.internal:8010
-      # El ai-service (host) descarga los PDFs por el puerto publicado 3005.
-      AI_CONTENT_BASE_URL: http://localhost:3005
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      # F2-08 / RF-018: el ai-service corre en Compose y se alcanza por su
+      # nombre de servicio (red interna, sin puertos publicados).
+      AI_SERVICE_URL: http://ai:8010
+      # El ai-service descarga los PDFs del backend por la red interna.
+      AI_CONTENT_BASE_URL: http://api:3001
     volumes:
       - uploads:/app/uploads
     depends_on:
@@ -38,6 +36,8 @@ services:
       clamav:
         condition: service_healthy
       mailpit:
+        condition: service_started
+      ai:
         condition: service_started
     # F1-08: el orquestador solo enruta trafico si /health responde 200.
     healthcheck:
@@ -69,6 +69,72 @@ services:
     depends_on:
       - api
     restart: unless-stopped
+
+  ai:
+    # F2 / SOA: microservicio RAG con BD propia (athenea_ai). No publica
+    # puertos: solo lo alcanza `api` por la red interna.
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile
+    env_file:
+      - ./ai-service/.env
+    environment:
+      # La BD y Ollama son servicios de Compose, no del host.
+      AI_DATABASE_URL: postgresql://ai_user:ai_dev_password@postgres:5432/athenea_ai
+      OLLAMA_BASE_URL: http://ollama:11434
+      # El contenido lo sirve el backend por la red interna.
+      AI_CONTENT_ALLOWED_ORIGINS: http://api:3001
+      AI_SERVICE_HOST: 0.0.0.0
+      AI_SERVICE_PORT: "8010"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      # `ok` exige Ollama disponible y esquema `ai` creado; en el primer
+      # arranque tarda lo que tarden los modelos en descargarse.
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import json,sys,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8010/health', timeout=10)); sys.exit(0 if d.get('status') == 'ok' else 1)",
+        ]
+      interval: 30s
+      timeout: 15s
+      retries: 20
+      start_period: 60s
+    restart: unless-stopped
+
+  ollama:
+    # Modelos locales; no se publica el puerto 11434.
+    image: ollama/ollama:latest
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  ollama-init:
+    # Descarga los modelos la primera vez (idempotente: si ya existen,
+    # `ollama pull` solo comprueba el manifiesto).
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        ollama pull qwen3:8b
+        ollama pull qwen3-embedding:0.6b
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: "no"
 
   postgres:
     # Imagen con la extension pgvector preinstalada (requerida por
@@ -129,3 +195,4 @@ services:
 volumes:
   pgdata:
   uploads:
+  ollama:

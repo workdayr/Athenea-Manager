@@ -116,6 +116,17 @@ que se elimina en F2/F5.
 - `docker-compose.yml` crea la base `athenea_ai` y el rol `ai_user` al
   inicializar el volumen local de Postgres.
 
+## Avance de F2 (2026-11-28)
+
+- `ai-service/Dockerfile` (Python 3.12 + uv, usuario sin privilegios) y
+  `.dockerignore`; el job `docker-build` de CI construye también esta imagen.
+- Compose añade `ai`, `ollama` y `ollama-init`. Los modelos se descargan una
+  vez en el volumen `ollama`; `ai` espera a que Ollama esté sano.
+- `ai` y `ollama` no publican puertos. El backend usa `http://ai:8010` y
+  `AI_CONTENT_BASE_URL=http://api:3001`; se elimina `host.docker.internal`.
+- El healthcheck de `ai` exige `status: ok` (Ollama + esquema `ai`), por lo
+  que en el primer arranque tarda lo que tarden los modelos.
+
 ## Criterios de aceptación globales
 
 1. `rg 'FROM "Document"|FROM "ProjectDocument"' ai-service` no devuelve nada.
