@@ -15,7 +15,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    database_url: str
+    # Base de datos PROPIEDAD del ai-service (no la del backend).
+    ai_database_url: str
 
     ollama_base_url: str = "http://127.0.0.1:11434"
     ai_chat_model: str = "qwen3:8b"
@@ -33,12 +34,12 @@ class Settings(BaseSettings):
     ai_chunk_overlap: int = 150
     ai_embed_batch_size: int = 16
 
-    # Carpeta real (host) donde docker-compose monta los uploads.
-    # Las rutas de `ProjectDocument.file_url` son del contenedor
-    # (/app/uploads/...), así que se reescriben con este prefijo.
-    ai_upload_dir: str = "/app/uploads"
-    # Cada cuántos segundos se buscan PDFs nuevos sin indexar. 0 desactiva.
-    ai_sync_interval_s: int = 120
+    # Orígenes permitidos para `contentUrl`. Evita que un token comprometido
+    # convierta al ai-service en un proxy hacia la red interna (SSRF).
+    ai_content_allowed_origins: str = (
+        "http://api:3001,http://localhost:3001,http://127.0.0.1:3001"
+    )
+    ai_content_timeout_s: float = 60.0
 
     ai_service_host: str = "0.0.0.0"
     ai_service_port: int = 8010
@@ -47,6 +48,15 @@ class Settings(BaseSettings):
     ai_rate_limit_per_minute: int = 12
 
     log_level: str = "INFO"
+
+    @property
+    def allowed_content_origins(self) -> list[str]:
+        """Orígenes normalizados (sin barra final) permitidos para `contentUrl`."""
+        return [
+            origin.strip().rstrip("/")
+            for origin in self.ai_content_allowed_origins.split(",")
+            if origin.strip()
+        ]
 
 
 @lru_cache

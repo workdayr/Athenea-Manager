@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ApolloDriver, ApolloDriverConfig } from '@nestjs/apollo';
 import { GraphQLModule } from '@nestjs/graphql';
 import { AdminModule } from './admin/admin.module.js';
+import { AiModule } from './ai/ai.module.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { ArchiveModule } from './archive/archive.module.js';
@@ -55,6 +56,7 @@ import { TeamsModule } from './teams/teams.module.js';
     SearchModule,
     TeamsModule,
     AssistantModule,
+    AiModule,
   ],
   controllers: [AppController],
   providers: [AppService],

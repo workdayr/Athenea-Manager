@@ -14,6 +14,17 @@ def _schema_statements(dim: int) -> list[str]:
     return [
         "CREATE EXTENSION IF NOT EXISTS vector",
         "CREATE SCHEMA IF NOT EXISTS ai",
+        """
+        CREATE TABLE IF NOT EXISTS ai.documents (
+          id          uuid PRIMARY KEY,
+          title       text NOT NULL,
+          content     text NOT NULL,
+          role_access text[] NOT NULL DEFAULT '{}',
+          created_at  timestamptz NOT NULL DEFAULT now(),
+          updated_at  timestamptz NOT NULL DEFAULT now(),
+          UNIQUE (title)
+        )
+        """,
         f"""
         CREATE TABLE IF NOT EXISTS ai.chunks (
           id             bigserial PRIMARY KEY,

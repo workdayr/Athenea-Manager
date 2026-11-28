@@ -3,7 +3,7 @@
 Estos documentos son material de ejemplo redactado para la plataforma:
 describen las reglas que la propia aplicación implementa (roles, estados,
 visibilidad, evaluación, ética, presupuesto, hitos y archivo). Se insertan
-en la tabla `Document` y luego se indexan en `ai.chunks`.
+en `ai.documents` (base propia del ai-service) y luego se indexan en `ai.chunks`.
 
 Uso:
 
@@ -433,38 +433,25 @@ async def upsert_document(
 ) -> str:
     normalized = normalize_roles(roles)
     now = datetime.now(UTC)
+    document_id = str(uuid.uuid4())
 
     async with pool.connection() as conn, conn.cursor() as cur:
         await cur.execute(
-            'SELECT id FROM "Document" WHERE title = %s LIMIT 1',
-            (title,),
-        )
-        existing = await cur.fetchone()
-
-        if existing:
-            document_id = str(existing["id"])
-            await cur.execute(
-                """
-                    UPDATE "Document"
-                       SET content = %s,
-                           "roleAccess" = %s,
-                           "updatedAt" = %s
-                     WHERE id = %s
-                    """,
-                (content, normalized, now, document_id),
-            )
-            return document_id
-
-        document_id = str(uuid.uuid4())
-        await cur.execute(
             """
-                INSERT INTO "Document"
-                  (id, title, content, "roleAccess", "createdAt", "updatedAt")
-                VALUES (%s, %s, %s, %s, %s, %s)
-                """,
+            INSERT INTO ai.documents
+              (id, title, content, role_access, created_at, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (title) DO UPDATE
+              SET content = EXCLUDED.content,
+                  role_access = EXCLUDED.role_access,
+                  updated_at = EXCLUDED.updated_at
+            RETURNING id
+            """,
             (document_id, title, content, normalized, now, now),
         )
-        return document_id
+        row = await cur.fetchone()
+
+    return str(row["id"])
 
 
 async def seed(pool: AsyncConnectionPool) -> list[str]:
@@ -488,7 +475,7 @@ async def run() -> int:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
 
-    pool = await create_pool(settings.database_url)
+    pool = await create_pool(settings.ai_database_url)
     try:
         await init_schema(pool, settings.ai_embedding_dim)
         ids = await seed(pool)

@@ -16,6 +16,7 @@ vi.mock('../db/prisma.js', () => ({
       create: vi.fn(),
     },
     audit_Log: { create: vi.fn() },
+    ai_Index_Job: { upsert: vi.fn() },
   },
 }));
 

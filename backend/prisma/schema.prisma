@@ -720,3 +720,41 @@ model Email_Outbox {
   @@index([status, next_attempt_at])
   @@index([notification_id])
 }
+
+// ==========================================
+// INDEXACIÓN RAG (F2-08 / SOA)
+// Outbox transaccional: el backend escribe
+// el trabajo en la misma transacción que el
+// cambio de negocio y un worker lo publica
+// al ai-service. Un fallo del ai-service no
+// revierte la operación original.
+// ==========================================
+
+enum AiIndexOperation {
+  UPSERT
+  DELETE
+}
+
+enum AiIndexStatus {
+  Pending
+  Processing
+  Failed
+}
+
+model Ai_Index_Job {
+  id             Int              @id @default(autoincrement())
+  // "institutional_document" | "project_document"
+  source_type    String           @db.VarChar(50)
+  source_id      String           @db.VarChar(100)
+  operation      AiIndexOperation
+  status         AiIndexStatus    @default(Pending)
+  attempts       Int              @default(0)
+  next_attempt_at DateTime        @default(now()) @db.Timestamp()
+  last_error     String?          @db.Text
+  created_at     DateTime         @default(now()) @db.Timestamp()
+  updated_at     DateTime         @updatedAt @db.Timestamp()
+
+  // Un solo trabajo vigente por fuente: las modificaciones se coalescen.
+  @@unique([source_type, source_id])
+  @@index([status, next_attempt_at])
+}

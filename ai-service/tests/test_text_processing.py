@@ -1,15 +1,14 @@
-"""Pruebas unitarias de las utilidades de texto e ingesta.
+"""Pruebas unitarias de las utilidades de texto, permisos y contenido.
 
 No tocan Postgres ni Ollama: validan las funciones puras que usa el
-microservicio para trocear documentos y normalizar permisos.
+microservicio para trocear documentos, normalizar permisos y aceptar
+URLs de contenido.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-
+from app.content import validate_content_url
 from app.ingest import chunk_text, normalize_roles
-from app.project_ingest import resolve_path, visibility_config
 
 
 def test_chunk_text_splits_long_text_and_respects_size() -> None:
@@ -32,14 +31,12 @@ def test_normalize_roles_maps_aliases_and_drops_unknown() -> None:
     ]
 
 
-def test_visibility_config_for_shared_and_team_documents() -> None:
-    assert visibility_config("Shared_with_administration") == (
-        "shared",
-        ["COORDINATOR", "ADMINISTRATOR", "COMMITTEE"],
+def test_validate_content_url_allows_only_configured_origins() -> None:
+    origins = ["http://api:3001", "http://localhost:3001"]
+
+    assert validate_content_url(
+        "http://api:3001/internal/ai/documents/project_document/1/content",
+        origins,
     )
-    assert visibility_config("Team_only") == ("team", [])
-
-
-def test_resolve_path_rewrites_container_prefix() -> None:
-    resolved = resolve_path("/app/uploads/proyecto/evidencia.pdf", "/data/uploads")
-    assert resolved == Path("/data/uploads/proyecto/evidencia.pdf")
+    assert not validate_content_url("http://evil.internal/x", origins)
+    assert not validate_content_url("file:///etc/passwd", origins)

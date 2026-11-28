@@ -1,6 +1,7 @@
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { ROLES } from '../auth/roles.constants.js';
+import { enqueueAiIndexJob } from '../ai/ai-index.enqueue.js';
 import { prisma } from '../db/prisma.js';
 import { antivirus } from '../document_upload/antivirus.service.js';
 import { isMandatoryReviewDocument } from '../documents/documents.policy.js';
@@ -385,6 +386,12 @@ export async function uploadRevisedProposal(
           },
         });
         createdDocs.push(doc);
+        await enqueueAiIndexJob(
+          tx,
+          'project_document',
+          doc.document_id,
+          'UPSERT',
+        );
       }
 
       const applied = await applyStatusTransition(tx, {

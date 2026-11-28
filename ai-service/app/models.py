@@ -6,6 +6,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+SourceType = Literal["institutional_document", "project_document"]
+Visibility = Literal["institutional", "team", "shared"]
+
 
 class HistoryMessage(BaseModel):
     role: Literal["user", "assistant"]
@@ -51,16 +54,34 @@ class QueryResponse(BaseModel):
     citations: list[Citation] = Field(default_factory=list)
 
 
-class IngestRequest(BaseModel):
+class IndexRequest(BaseModel):
+    """Documento que el backend (u otro servicio) pide indexar.
+
+    El contenido puede venir en `content` (texto ya extraído) o en
+    `contentUrl` (PDF servido por el servicio dueño del archivo). El
+    `ai-service` nunca lee tablas ni volúmenes de otro servicio.
+    """
+
     model_config = ConfigDict(populate_by_name=True)
 
-    document_id: str | None = Field(default=None, alias="documentId")
-    project_document_id: int | None = Field(default=None, alias="projectDocumentId")
-    all_documents: bool = Field(default=False, alias="all")
+    source_type: SourceType = Field(alias="sourceType")
+    source_id: str = Field(alias="sourceId", min_length=1, max_length=100)
+    project_id: int | None = Field(default=None, alias="projectId")
+    title: str = Field(min_length=1, max_length=500)
+    document_type: str = Field(alias="documentType", min_length=1, max_length=120)
+    visibility: Visibility = "team"
+    role_access: list[str] = Field(default_factory=list, alias="roleAccess")
+    content: str | None = None
+    content_url: str | None = Field(default=None, alias="contentUrl")
 
 
-class IngestResponse(BaseModel):
+class IndexResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    documents: int
+    source_type: str = Field(alias="sourceType")
+    source_id: str = Field(alias="sourceId")
     chunks: int
+
+
+class DeleteResponse(BaseModel):
+    deleted: int

@@ -113,6 +113,9 @@ function mockTransaction() {
       audit_Log: {
         create: vi.fn().mockResolvedValue({}),
       },
+      ai_Index_Job: {
+        upsert: vi.fn().mockResolvedValue({}),
+      },
     };
     return callback(tx);
   });

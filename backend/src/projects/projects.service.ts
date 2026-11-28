@@ -1,6 +1,7 @@
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { ROLES } from '../auth/roles.constants.js';
+import { enqueueAiIndexJob } from '../ai/ai-index.enqueue.js';
 import { submitProposalToCall } from '../calls/calls.service.js';
 import { prisma } from '../db/prisma.js';
 import type { DocType, Prisma } from '../generated/prisma/client.js';
@@ -338,6 +339,13 @@ export async function uploadProjectDocument(
           file_size: file.size,
         },
       });
+
+      await enqueueAiIndexJob(
+        tx,
+        'project_document',
+        createdDoc.document_id,
+        'UPSERT',
+      );
 
       await tx.audit_Log.create({
         data: {

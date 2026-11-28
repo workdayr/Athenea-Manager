@@ -26,6 +26,8 @@ services:
       # F2-08 / RF-018: el microservicio RAG corre nativo en el host
       # (Windows, puerto 8010). El token llega por env_file.
       AI_SERVICE_URL: http://host.docker.internal:8010
+      # El ai-service (host) descarga los PDFs por el puerto publicado 3005.
+      AI_CONTENT_BASE_URL: http://localhost:3005
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -78,6 +80,8 @@ services:
       POSTGRES_DB: research_platform
     volumes:
       - pgdata:/var/lib/postgresql/data
+      # F2-08 / SOA: crea la base propia del ai-service (athenea_ai) y su rol.
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     ports:
       - "5433:5432"
     healthcheck:

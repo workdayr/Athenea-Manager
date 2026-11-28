@@ -1,7 +1,8 @@
 # ai-service — RAG local de Athenea Manager
 
 Microservicio FastAPI que responde preguntas **solo** con documentos
-institucionales autorizados, usando dos modelos locales de Ollama:
+institucionales y de proyecto autorizados, usando dos modelos locales de
+Ollama:
 
 | Pieza | Valor |
 | --- | --- |
@@ -26,7 +27,8 @@ habla con Ollama ni con este servicio.
 - Python 3.12 (no 3.13) instalado en `D:\AI\python`.
 - [uv](https://docs.astral.sh/uv/) instalado.
 - Ollama nativo en `D:\AI\ollama` con `qwen3:8b` y `qwen3-embedding:0.6b`.
-- La misma `DATABASE_URL` que `backend/.env` (Neon o el Postgres local).
+- Una base de datos **propia** del servicio (`athenea_ai`). No usa la base
+  del backend: el esquema `ai` y el corpus institucional le pertenecen.
 
 ## 2. Instalación (PowerShell, todo en D:)
 
@@ -50,9 +52,13 @@ notepad .env
 
 Rellena:
 
-- `DATABASE_URL`: la misma de `backend/.env`.
+- `AI_DATABASE_URL`: base **propia** del ai-service (`athenea_ai`), nunca la
+  del backend. Local: `postgresql://ai_user:ai_dev_password@localhost:5433/athenea_ai`.
 - `AI_SERVICE_TOKEN`: genera uno con `openssl rand -hex 32`
   (o `-join ((1..64) | ForEach-Object { '{0:x}' -f (Get-Random -Max 16) })`).
+- `AI_CONTENT_ALLOWED_ORIGINS`: orígenes desde los que se acepta
+  `contentUrl` (backend nativo en `http://localhost:3001`; backend en
+  Compose con el ai-service nativo en `http://localhost:3005`).
 
 El mismo token debe ir en `backend/.env` como `AI_SERVICE_TOKEN`.
 
@@ -61,48 +67,45 @@ El mismo token debe ir en `backend/.env` como `AI_SERVICE_TOKEN`.
 Con Ollama encendido (`D:\AI\ollama\ollama.exe serve`):
 
 ```powershell
-# Corpus institucional inicial (11 documentos de ejemplo, idempotente)
+# Corpus institucional inicial (idempotente) en ai.documents
 uv run python -m app.seed_documents
 
-# Indexar la tabla Document
+# Indexar el corpus institucional (ai.documents)
 uv run python -m app.ingest --all
 ```
 
 O un solo documento:
 
 ```powershell
-uv run python -m app.ingest --document <uuid-del-Document>
+uv run python -m app.ingest --document <uuid-de-ai.documents>
 ```
 
 La ingesta es idempotente: reemplaza los fragmentos de cada documento.
-Si la tabla `Document` está vacía, el asistente responderá siempre
+Si `ai.documents` está vacía, el asistente responderá siempre
 "no encontré información suficiente" hasta que existan documentos.
 
-## 4b. PDFs subidos a proyectos
+## 4b. PDFs de proyecto (los envía el backend)
 
-Los archivos de `ProjectDocument` se leen desde el bind mount de Docker.
-En producción `docker-compose.prod.yml` monta:
+El `ai-service` **no** lee tablas ni volúmenes del backend. Cuando se sube,
+edita o elimina un `ProjectDocument`, el backend escribe un trabajo en su
+outbox `Ai_Index_Job` y un worker llama a `POST /v1/index` con una
+`contentUrl` interna. El `ai-service` descarga el PDF por HTTP
+(`X-AI-Token`) y extrae el texto.
 
-```
-D:/Athenea/uploads  ->  /app/uploads
-```
-
-El servicio traduce `/app/uploads/...` a `AI_UPLOAD_DIR` y cada
-`AI_SYNC_INTERVAL_S` segundos (120 por defecto) indexa los PDFs nuevos o
-modificados. No hace falta reiniciar nada al subir un documento: en un
-máximo de dos minutos aparece en el RAG.
+La indexación es diferida: si el `ai-service` está caído, el backend
+reintenta con backoff y no revierte la operación de negocio.
 
 - `Team_only` → solo miembros del proyecto.
 - `Shared_with_administration` → miembros + Coordinación, Comité y Administración.
 - Los PDFs escaneados sin capa de texto se omiten (requieren OCR).
 
-Indexar un PDF concreto ahora mismo:
+Indexar un PDF de proyecto manualmente:
 
 ```powershell
 $token = '<AI_SERVICE_TOKEN>'
-curl.exe -X POST http://127.0.0.1:8010/v1/ingest `
+curl.exe -X POST http://127.0.0.1:8010/v1/index `
   -H "Content-Type: application/json" -H "X-AI-Token: $token" `
-  -d '{\"projectDocumentId\": 123}'
+  -d '{\"sourceType\":\"project_document\",\"sourceId\":\"123\",\"projectId\":1,\"title\":\"Evidencia\",\"documentType\":\"Evidencia\",\"visibility\":\"team\",\"contentUrl\":\"http://localhost:3001/internal/ai/documents/project_document/123/content\"}'
 ```
 
 ## 5. Arrancar el servicio
@@ -156,7 +159,8 @@ No abras `11434` (Ollama) ni `8010` al exterior.
 | --- | --- | --- | --- |
 | GET | `/health` | — | Estado de Ollama, modelos e índice |
 | POST | `/v1/query` | `X-AI-Token` | Pregunta RAG con `scope` |
-| POST | `/v1/ingest` | `X-AI-Token` | Reindexa uno o todos los documentos |
+| POST | `/v1/index` | `X-AI-Token` | Indexa/reindexa una fuente (institucional o proyecto) |
+| DELETE | `/v1/index/{sourceType}/{sourceId}` | `X-AI-Token` | Elimina los fragmentos de una fuente |
 
 `POST /v1/query`:
 

@@ -102,6 +102,20 @@ Comandos ejecutados en `fix/soa` antes de tocar arquitectura:
 `docker-compose.prod.yml` no se valida todavía: contiene la ruta `D:\Athenea\uploads`
 que se elimina en F2/F5.
 
+## Avance de F1 (2026-11-28)
+
+- `ai-service` usa `AI_DATABASE_URL` (base propia) y crea el esquema `ai` con
+  `ai.documents` y `ai.chunks`. Ya no consulta tablas del backend.
+- El corpus institucional se siembra en `ai.documents` y se indexa con
+  `python -m app.ingest`; los PDFs de proyecto llegan por `POST /v1/index`
+  con `contentUrl` y el servicio los descarga por HTTP con `X-AI-Token`.
+- El backend escribe una outbox transaccional `Ai_Index_Job` en la misma
+  transacción del cambio de negocio; `AiIndexWorker` la publica con reintentos
+  y backoff. El contenido se sirve en
+  `GET /internal/ai/documents/project_document/:id/content`.
+- `docker-compose.yml` crea la base `athenea_ai` y el rol `ai_user` al
+  inicializar el volumen local de Postgres.
+
 ## Criterios de aceptación globales
 
 1. `rg 'FROM "Document"|FROM "ProjectDocument"' ai-service` no devuelve nada.

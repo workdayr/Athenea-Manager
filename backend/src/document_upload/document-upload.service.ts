@@ -1,5 +1,6 @@
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
+import { enqueueAiIndexJob } from '../ai/ai-index.enqueue.js';
 import { prisma } from '../db/prisma.js';
 import type { DocType } from '../generated/prisma/client.js';
 import type { AuthenticatedUser } from '../projects/session.guard.js';
@@ -229,6 +230,14 @@ export async function uploadEvidenceDocument(
             : {}),
         },
       });
+
+      // F2-08 / SOA: indexación diferida; el worker la publica al ai-service.
+      await enqueueAiIndexJob(
+        tx,
+        'project_document',
+        document.document_id,
+        'UPSERT',
+      );
 
       // 7) Auditoria (RF-017).
       await tx.audit_Log.create({

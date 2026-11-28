@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { GraphQLError } from 'graphql';
+import { AiClientService, AiServiceError } from '../ai/ai-client.service.js';
 import { prisma } from '../db/prisma.js';
 import type { AuthenticatedUser } from '../projects/session.guard.js';
 import {
@@ -39,7 +40,7 @@ const MAX_HISTORY_MESSAGES = 6;
  */
 @Injectable()
 export class AssistantService {
-  private readonly logger = new Logger(AssistantService.name);
+  constructor(private readonly ai: AiClientService) {}
 
   async ask(
     user: AuthenticatedUser,
@@ -59,21 +60,31 @@ export class AssistantService {
     }
 
     const projectIds = await this.authorizedProjectIds(user);
-    const answer = await this.request<AiAnswer>('/v1/query', {
-      question,
-      history: (input.history ?? [])
-        .slice(-MAX_HISTORY_MESSAGES)
-        .map((message) => ({
-          role: message.role === 'assistant' ? 'assistant' : 'user',
-          content: message.content.slice(0, 2000),
-        })),
-      scope: {
-        userId: user.id,
-        role: user.role,
-        projectIds,
-      },
-      topK: input.topK,
-    });
+    let answer: AiAnswer;
+    try {
+      answer = await this.ai.post<AiAnswer>('/v1/query', {
+        question,
+        history: (input.history ?? [])
+          .slice(-MAX_HISTORY_MESSAGES)
+          .map((message) => ({
+            role: message.role === 'assistant' ? 'assistant' : 'user',
+            content: message.content.slice(0, 2000),
+          })),
+        scope: {
+          userId: user.id,
+          role: user.role,
+          projectIds,
+        },
+        topK: input.topK,
+      });
+    } catch (error) {
+      if (error instanceof AiServiceError) {
+        throw new GraphQLError(error.message, {
+          extensions: { code: error.code },
+        });
+      }
+      throw error;
+    }
 
     const result = new AssistantAnswerGql();
     result.id = `ans-${Date.now().toString(36)}-${Math.random()
@@ -101,10 +112,9 @@ export class AssistantService {
   /**
    * Proyectos sobre los que el usuario puede recibir contexto.
    *
-   * Fail-closed: solo proyectos donde figura como miembro. La visibilidad
-   * de `ProjectDocument` compartida con administración se añadirá cuando
-   * exista la ingesta de PDF; hoy los fragmentos son institucionales
-   * (`project_id = NULL`) y visibles para cualquier usuario autenticado.
+   * Fail-closed: solo proyectos donde figura como miembro. Los fragmentos
+   * `team` exigen pertenencia al proyecto; los `shared` también llegan a
+   * Coordinación, Comité y Administración por `role_access` en el ai-service.
    */
   private async authorizedProjectIds(
     user: AuthenticatedUser,
@@ -120,77 +130,5 @@ export class AssistantService {
         ),
       ),
     );
-  }
-
-  private async request<T>(path: string, body: unknown): Promise<T> {
-    const baseUrl = process.env['AI_SERVICE_URL'];
-    const token = process.env['AI_SERVICE_TOKEN'];
-    if (!baseUrl || !token) {
-      this.logger.error(
-        'AI_SERVICE_URL o AI_SERVICE_TOKEN no están definidos: el asistente no puede responder.',
-      );
-      throw new GraphQLError(
-        'El asistente no está configurado en este entorno.',
-        { extensions: { code: 'AI_NOT_CONFIGURED' } },
-      );
-    }
-
-    const timeoutMs = Number(
-      process.env['AI_REQUEST_TIMEOUT_MS'] ?? '90000',
-    );
-    const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(),
-      Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 90000,
-    );
-
-    try {
-      const response = await fetch(`${baseUrl.replace(/\/+$/, '')}${path}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-AI-Token': token,
-        },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        const detail = await response.text().catch(() => '');
-        this.logger.warn(
-          `ai-service respondió ${response.status} en ${path}: ${detail.slice(0, 300)}`,
-        );
-        throw new GraphQLError(
-          'El asistente no está disponible en este momento. Intenta de nuevo.',
-          { extensions: { code: 'AI_SERVICE_UNAVAILABLE' } },
-        );
-      }
-
-      return (await response.json()) as T;
-    } catch (error) {
-      if (error instanceof GraphQLError) {
-        throw error;
-      }
-      const aborted =
-        error instanceof Error &&
-        (error.name === 'AbortError' || error.name === 'TimeoutError');
-      this.logger.error(
-        aborted
-          ? `ai-service no respondió en ${timeoutMs} ms (${path}).`
-          : `Error al llamar a ai-service (${path}): ${String(error)}`,
-      );
-      throw new GraphQLError(
-        aborted
-          ? 'El asistente tardó demasiado en responder. Intenta de nuevo.'
-          : 'El asistente no está disponible en este momento. Intenta de nuevo.',
-        {
-          extensions: {
-            code: aborted ? 'AI_SERVICE_TIMEOUT' : 'AI_SERVICE_UNAVAILABLE',
-          },
-        },
-      );
-    } finally {
-      clearTimeout(timer);
-    }
   }
 }

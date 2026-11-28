@@ -1,12 +1,8 @@
-"""Ingesta de la tabla `Document` hacia `ai.chunks`.
+"""Indexación de documentos en el esquema `ai` (base propia del servicio).
 
-Uso:
-
-    python -m app.ingest --all
-    python -m app.ingest --document <uuid>
-
-El script es idempotente: cada documento reemplaza sus propios fragmentos.
-No toca `Document` ni `ProjectDocument`; solo lee.
+El `ai-service` solo escribe en su propia base de datos (`AI_DATABASE_URL`).
+El contenido de los documentos de proyecto llega por HTTP desde el backend;
+el corpus institucional vive en `ai.documents` y se indexa desde aquí.
 """
 
 from __future__ import annotations
@@ -29,8 +25,8 @@ from .retrieval import to_pgvector
 
 log = logging.getLogger("athenea.ingest")
 
-# Roles legacy que pueden existir en `Document.roleAccess` y su equivalente
-# actual en el enum `Role` de Prisma.
+# Roles legacy que pueden existir en datos antiguos y su equivalente actual
+# en el enum `Role` de Prisma.
 ROLE_ALIASES: dict[str, str] = {
     "ADMIN": "ADMINISTRATOR",
     "ADMINISTRADOR": "ADMINISTRATOR",
@@ -159,83 +155,66 @@ def content_hash(value: str) -> str:
 
 
 @dataclass(frozen=True)
-class SourceDocument:
-    id: str
+class IndexSource:
+    """Documento listo para indexar, ya con su contenido textual."""
+
+    source_type: str
+    source_id: str
+    project_id: int | None
     title: str
-    content: str
+    document_type: str
     role_access: list[str]
+    visibility: str
+    content: str
 
 
-async def fetch_documents(
-    pool: AsyncConnectionPool,
-    document_id: str | None,
-) -> list[SourceDocument]:
-    query = """
-        SELECT id, title, content, "roleAccess"
-        FROM "Document"
-        {where}
-        ORDER BY "updatedAt" DESC
-    """.format(where='WHERE id = %s' if document_id else "")
-
-    async with pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
-        await cur.execute(query, (document_id,) if document_id else ())
-        rows = await cur.fetchall()
-
-    return [
-        SourceDocument(
-            id=str(row["id"]),
-            title=str(row["title"]),
-            content=str(row["content"] or ""),
-            role_access=list(row["roleAccess"] or []),
-        )
-        for row in rows
-    ]
-
-
-async def ingest_document(
+async def index_source(
     pool: AsyncConnectionPool,
     ollama: OllamaClient,
     settings: Settings,
-    document: SourceDocument,
+    source: IndexSource,
 ) -> int:
+    """Reemplaza los fragmentos de una fuente por su versión actual."""
+
     chunks = chunk_text(
-        document.content,
+        source.content,
         settings.ai_chunk_size,
         settings.ai_chunk_overlap,
     )
     if not chunks:
-        log.warning("Documento %s sin contenido: se omiten sus fragmentos.", document.id)
-        chunks = []
+        log.warning("Documento %s sin contenido: se omiten sus fragmentos.", source.source_id)
+        await delete_source(pool, source.source_type, source.source_id)
+        return 0
 
-    roles = normalize_roles(document.role_access)
+    roles = normalize_roles(source.role_access)
     log.info(
-        "Indexando %s (%s fragmentos, roles=%s)",
-        document.title,
+        "Indexando %s (%s fragmentos, visibilidad=%s, roles=%s)",
+        source.title,
         len(chunks),
+        source.visibility,
         roles or "público autenticado",
     )
 
     rows: list[tuple[object, ...]] = []
     batch_size = max(1, settings.ai_embed_batch_size)
-
     for start in range(0, len(chunks), batch_size):
         batch = chunks[start : start + batch_size]
         embeddings = await ollama.embed(batch)
         for offset, (chunk, embedding) in enumerate(zip(batch, embeddings, strict=True)):
             rows.append(
                 (
-                    "institutional_document",
-                    document.id,
-                    None,
-                    document.title,
-                    "Documento institucional",
+                    source.source_type,
+                    source.source_id,
+                    source.project_id,
+                    source.title,
+                    source.document_type,
                     None,
                     None,
                     start + offset,
                     chunk,
                     content_hash(chunk),
                     roles,
-                    "institutional",
+                    source.visibility,
                     to_pgvector(embedding),
                 )
             )
@@ -243,59 +222,99 @@ async def ingest_document(
     async with pool.connection() as conn, conn.transaction():
         await conn.execute(
             "DELETE FROM ai.chunks WHERE source_type = %s AND source_id = %s",
-            ("institutional_document", document.id),
+            (source.source_type, source.source_id),
         )
         if rows:
             async with conn.cursor() as cur:
                 await cur.executemany(
                     """
-                        INSERT INTO ai.chunks (
-                          source_type, source_id, project_id, document_title,
-                          document_type, section, page, chunk_index, content,
-                          content_hash, role_access, visibility, embedding
-                        ) VALUES (
-                          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector
-                        )
-                        """,
+                    INSERT INTO ai.chunks (
+                      source_type, source_id, project_id, document_title,
+                      document_type, section, page, chunk_index, content,
+                      content_hash, role_access, visibility, embedding
+                    ) VALUES (
+                      %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector
+                    )
+                    """,
                     rows,
                 )
 
     return len(rows)
 
 
-async def ingest_all(
+async def delete_source(
+    pool: AsyncConnectionPool,
+    source_type: str,
+    source_id: str,
+) -> int:
+    """Elimina todos los fragmentos de una fuente. Idempotente."""
+
+    async with pool.connection() as conn:
+        result = await conn.execute(
+            "DELETE FROM ai.chunks WHERE source_type = %s AND source_id = %s",
+            (source_type, source_id),
+        )
+        return result.rowcount or 0
+
+
+async def index_all_institutional(
     pool: AsyncConnectionPool,
     ollama: OllamaClient,
     settings: Settings,
 ) -> tuple[int, int]:
-    documents = await fetch_documents(pool, None)
-    if not documents:
+    """Indexa el corpus institucional que vive en `ai.documents`."""
+
+    async with pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(
+            """
+            SELECT id, title, content, role_access
+              FROM ai.documents
+             ORDER BY title
+            """
+        )
+        rows = await cur.fetchall()
+
+    if not rows:
         log.warning(
-            "La tabla Document está vacía: el asistente no tendrá contexto "
-            "institucional hasta que se registren documentos."
+            "ai.documents está vacía: ejecuta `python -m app.seed_documents` "
+            "para cargar el corpus institucional."
         )
         return 0, 0
 
     total_chunks = 0
-    for document in documents:
-        total_chunks += await ingest_document(pool, ollama, settings, document)
-    return len(documents), total_chunks
+    for row in rows:
+        total_chunks += await index_source(
+            pool,
+            ollama,
+            settings,
+            IndexSource(
+                source_type="institutional_document",
+                source_id=str(row["id"]),
+                project_id=None,
+                title=str(row["title"]),
+                document_type="Documento institucional",
+                role_access=list(row["role_access"] or []),
+                visibility="institutional",
+                content=str(row["content"] or ""),
+            ),
+        )
+    return len(rows), total_chunks
 
 
-async def run(document_id: str | None, all_documents: bool) -> int:
+async def run(all_documents: bool, document_id: str | None) -> int:
     settings = get_settings()
     logging.basicConfig(
         level=getattr(logging, settings.log_level.upper(), logging.INFO),
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
 
-    pool = await create_pool(settings.database_url)
+    pool = await create_pool(settings.ai_database_url)
     ollama = build_ollama(settings)
     try:
         await init_schema(pool, settings.ai_embedding_dim)
 
         if all_documents:
-            documents, chunks = await ingest_all(pool, ollama, settings)
+            documents, chunks = await index_all_institutional(pool, ollama, settings)
             log.info("Ingesta completa: %s documentos, %s fragmentos.", documents, chunks)
             return 0
 
@@ -303,12 +322,36 @@ async def run(document_id: str | None, all_documents: bool) -> int:
             log.error("Indica --all o --document <uuid>.")
             return 2
 
-        found = await fetch_documents(pool, document_id)
-        if not found:
-            log.error("No existe un Document con id %s.", document_id)
+        async with pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                """
+                SELECT id, title, content, role_access
+                  FROM ai.documents
+                 WHERE id = %s::uuid
+                """,
+                (document_id,),
+            )
+            row = await cur.fetchone()
+
+        if not row:
+            log.error("No existe un documento institucional con id %s.", document_id)
             return 1
 
-        chunks = await ingest_document(pool, ollama, settings, found[0])
+        chunks = await index_source(
+            pool,
+            ollama,
+            settings,
+            IndexSource(
+                source_type="institutional_document",
+                source_id=str(row["id"]),
+                project_id=None,
+                title=str(row["title"]),
+                document_type="Documento institucional",
+                role_access=list(row["role_access"] or []),
+                visibility="institutional",
+                content=str(row["content"] or ""),
+            ),
+        )
         log.info("Documento %s indexado con %s fragmentos.", document_id, chunks)
         return 0
     finally:
@@ -321,7 +364,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Indexa documentos institucionales en ai.chunks.",
     )
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--all", action="store_true", help="Indexa toda la tabla Document.")
+    group.add_argument("--all", action="store_true", help="Indexa ai.documents completa.")
     group.add_argument("--document", metavar="UUID", help="Indexa un documento concreto.")
     args = parser.parse_args(argv)
 
@@ -330,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
         if policy is not None:
             asyncio.set_event_loop_policy(policy())
 
-    return asyncio.run(run(args.document, args.all))
+    return asyncio.run(run(args.all, args.document))
 
 
 if __name__ == "__main__":

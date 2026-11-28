@@ -1,11 +1,16 @@
 """API HTTP del microservicio RAG de Athenea Manager.
 
 Endpoints:
-  GET  /health      estado del servicio (sin token, sin datos sensibles)
-  POST /v1/query    consulta RAG con alcance autorizado
-  POST /v1/ingest   reindexa la tabla Document
+  GET    /health                              estado del servicio
+  POST   /v1/query                            consulta RAG con alcance autorizado
+  POST   /v1/index                            indexa/reindexa una fuente
+  DELETE /v1/index/{sourceType}/{sourceId}    elimina los fragmentos de una fuente
 
 Autenticación servicio-a-servicio: cabecera `X-AI-Token`.
+
+El servicio solo escribe en su propia base de datos (`AI_DATABASE_URL`).
+El contenido de los documentos de proyecto se descarga por HTTP desde el
+servicio que lo posee (hoy el backend; en F3, `documents-service`).
 """
 
 from __future__ import annotations
@@ -15,50 +20,33 @@ import logging
 import secrets
 import time
 from collections import defaultdict, deque
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
+import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from .config import Settings, get_settings
+from .content import extract_pdf_text, fetch_content, validate_content_url
 from .db import create_pool, init_schema
 from .factory import build_ollama
 from .generation import BLOCKED_TEXT, generate_answer, is_injection, refusal
-from .ingest import fetch_documents, ingest_all, ingest_document
-from .models import IngestRequest, IngestResponse, QueryRequest, QueryResponse
+from .ingest import IndexSource, delete_source, index_source
+from .models import (
+    DeleteResponse,
+    IndexRequest,
+    IndexResponse,
+    QueryRequest,
+    QueryResponse,
+    SourceType,
+)
 from .ollama import OllamaError
-from .project_ingest import (
-    fetch_one as fetch_project_document,
-)
-from .project_ingest import (
-    ingest_project_document,
-    sync_project_documents,
-)
 from .retrieval import retrieve
 
 log = logging.getLogger("athenea.ai")
 
 BUCKETS: dict[str, deque[float]] = defaultdict(deque)
-
-
-async def _sync_loop(app: FastAPI) -> None:
-    """Indexa periódicamente los PDFs nuevos subidos a proyectos."""
-    settings: Settings = app.state.settings
-    while True:
-        try:
-            processed = await sync_project_documents(
-                app.state.pool,
-                app.state.ollama,
-                settings,
-            )
-            if processed:
-                log.info("Sync de PDFs: %s documentos procesados.", processed)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            log.exception("Error en el sync de PDFs de proyectos.")
-        await asyncio.sleep(settings.ai_sync_interval_s)
 
 
 @asynccontextmanager
@@ -69,7 +57,7 @@ async def lifespan(app: FastAPI):
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
 
-    pool = await create_pool(settings.database_url)
+    pool = await create_pool(settings.ai_database_url)
     schema_ready = True
     try:
         await init_schema(pool, settings.ai_embedding_dim)
@@ -92,25 +80,17 @@ async def lifespan(app: FastAPI):
         settings.ai_embedding_dim,
     )
 
-    sync_task: asyncio.Task[None] | None = None
-    if settings.ai_sync_interval_s > 0:
-        sync_task = asyncio.create_task(_sync_loop(app))
-
     try:
         yield
     finally:
-        if sync_task is not None:
-            sync_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await sync_task
         await ollama.aclose()
         await pool.close()
 
 
 app = FastAPI(
     title="Athenea AI Service",
-    description="RAG local sobre documentos institucionales autorizados.",
-    version="0.1.0",
+    description="RAG local sobre documentos institucionales y de proyecto autorizados.",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
@@ -214,47 +194,102 @@ async def query(payload: QueryRequest, request: Request) -> QueryResponse:
 
 
 @app.post(
-    "/v1/ingest",
-    response_model=IngestResponse,
+    "/v1/index",
+    response_model=IndexResponse,
     response_model_by_alias=True,
     dependencies=[Depends(require_token)],
 )
-async def ingest(payload: IngestRequest, request: Request) -> IngestResponse:
-    enforce_rate_limit(request, "ingest")
-    settings: Settings = request.app.state.settings
-    ollama = request.app.state.ollama
-    pool = request.app.state.pool
+async def index(payload: IndexRequest, request: Request) -> IndexResponse:
+    """Indexa una fuente. El contenido llega en el body o por `contentUrl`."""
+
+    enforce_rate_limit(request, "index")
 
     if not request.app.state.schema_ready:
         raise HTTPException(status_code=503, detail="El esquema ai no está disponible.")
 
-    if payload.project_document_id is not None:
-        source = await fetch_project_document(pool, payload.project_document_id)
-        if source is None:
+    settings: Settings = request.app.state.settings
+    ollama = request.app.state.ollama
+    pool = request.app.state.pool
+
+    content = payload.content
+    if content is None:
+        if not payload.content_url:
             raise HTTPException(
-                status_code=404,
-                detail="Documento de proyecto no encontrado.",
+                status_code=400,
+                detail="Indica `content` o `contentUrl`.",
             )
-        chunks = await ingest_project_document(pool, ollama, settings, source)
-        return IngestResponse(documents=1, chunks=chunks)
+        if not validate_content_url(
+            payload.content_url,
+            settings.allowed_content_origins,
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="El origen de `contentUrl` no está permitido.",
+            )
+        try:
+            data, content_type = await fetch_content(
+                payload.content_url,
+                settings.ai_service_token,
+                settings.ai_content_timeout_s,
+            )
+        except httpx.HTTPError as exc:
+            log.warning("No se pudo descargar %s: %s", payload.content_url, exc)
+            raise HTTPException(
+                status_code=502,
+                detail="No se pudo obtener el contenido del documento.",
+            ) from exc
 
-    if payload.all_documents:
-        documents, chunks = await ingest_all(pool, ollama, settings)
-        processed = await sync_project_documents(pool, ollama, settings)
-        return IngestResponse(documents=documents + processed, chunks=chunks)
+        if payload.source_type == "project_document" or "pdf" in content_type:
+            content = await asyncio.to_thread(extract_pdf_text, data)
+        else:
+            content = data.decode("utf-8", errors="replace")
 
-    if not payload.document_id:
-        raise HTTPException(
-            status_code=400,
-            detail="Indica documentId, projectDocumentId o all=true.",
-        )
+    chunks = await index_source(
+        pool,
+        ollama,
+        settings,
+        IndexSource(
+            source_type=payload.source_type,
+            source_id=payload.source_id,
+            project_id=payload.project_id,
+            title=payload.title,
+            document_type=payload.document_type,
+            role_access=payload.role_access,
+            visibility=payload.visibility,
+            content=content,
+        ),
+    )
 
-    found = await fetch_documents(pool, payload.document_id)
-    if not found:
-        raise HTTPException(status_code=404, detail="Documento no encontrado.")
+    return IndexResponse(
+        sourceType=payload.source_type,
+        sourceId=payload.source_id,
+        chunks=chunks,
+    )
 
-    chunks = await ingest_document(pool, ollama, settings, found[0])
-    return IngestResponse(documents=1, chunks=chunks)
+
+@app.delete(
+    "/v1/index/{source_type}/{source_id}",
+    response_model=DeleteResponse,
+    dependencies=[Depends(require_token)],
+)
+async def delete_index(
+    source_type: SourceType,
+    source_id: str,
+    request: Request,
+) -> DeleteResponse:
+    """Elimina los fragmentos de una fuente. Idempotente."""
+
+    enforce_rate_limit(request, "delete")
+
+    if not request.app.state.schema_ready:
+        raise HTTPException(status_code=503, detail="El esquema ai no está disponible.")
+
+    deleted = await delete_source(
+        request.app.state.pool,
+        source_type,
+        source_id,
+    )
+    return DeleteResponse(deleted=deleted)
 
 
 def run() -> None:
