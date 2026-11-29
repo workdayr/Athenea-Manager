@@ -327,7 +327,11 @@ model ProjectDocument {
   milestone_id    Int?
   doc_type        DocType
   visibility      Visibility
-  file_url        String
+  // F3 / SOA: el binario vive en documents-service. `file_id` es la
+  // referencia; `file_url` solo se conserva para filas legacy.
+  file_id         String?     @unique @db.Uuid
+  file_url        String?
+  mime_type       String?
   version         Int
   file_name       String?
   file_size       Int?
@@ -549,6 +553,9 @@ model Decision_Report {
   report_id     Int                  @id @default(autoincrement())
   evaluation_id Int                  @unique
   status        DecisionReportStatus @default(Pending)
+  // F3 / SOA: el PDF vive en documents-service. `file_path` solo se
+  // conserva para dictámenes generados antes de la migración.
+  file_id       String?              @unique @db.Uuid
   file_path     String?              @db.Text
   error         String?              @db.Text
   attempts      Int                  @default(0)

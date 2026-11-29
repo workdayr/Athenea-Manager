@@ -1,9 +1,11 @@
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
 import { ROLES } from '../auth/roles.constants.js';
 import { enqueueAiIndexJob } from '../ai/ai-index.enqueue.js';
 import { prisma } from '../db/prisma.js';
-import { antivirus } from '../document_upload/antivirus.service.js';
+import {
+  deleteDocumentFile,
+  DocumentsServiceError,
+  uploadDocumentFile,
+} from '../documents_client/documents.client.js';
 import { isMandatoryReviewDocument } from '../documents/documents.policy.js';
 import type { DocType } from '../generated/prisma/client.js';
 import { notifyRole } from '../notifications/notifications.service.js';
@@ -49,8 +51,32 @@ function fail(
   throw new ProposalVersionError(code, message, httpStatus, field);
 }
 
-function uploadBaseDir(): string {
-  return resolve(process.env['UPLOAD_DIR'] ?? join(process.cwd(), 'uploads'));
+function failFromDocuments(error: unknown): never {
+  if (error instanceof DocumentsServiceError) {
+    if (error.status === 422 || error.code === 'DOCS_REJECTED') {
+      fail(
+        PROPOSAL_VERSION_ERROR_CODES.MALWARE_DETECTED,
+        'El archivo contiene malware y no puede guardarse.',
+        422,
+        'files',
+      );
+    }
+    if (error.status === 413 || error.code === 'DOCS_PAYLOAD_TOO_LARGE') {
+      fail(
+        PROPOSAL_VERSION_ERROR_CODES.PAYLOAD_TOO_LARGE,
+        'El archivo excede el tamaño máximo permitido.',
+        413,
+        'files',
+      );
+    }
+    fail(
+      PROPOSAL_VERSION_ERROR_CODES.SCAN_UNAVAILABLE,
+      'El almacenamiento de documentos o el análisis antivirus no está disponible.',
+      503,
+      'files',
+    );
+  }
+  throw error;
 }
 
 function isUniqueConstraintError(error: unknown): boolean {
@@ -61,9 +87,9 @@ function isUniqueConstraintError(error: unknown): boolean {
   );
 }
 
-async function removeFiles(paths: string[]): Promise<void> {
+async function removeStoredFiles(fileIds: string[]): Promise<void> {
   await Promise.all(
-    paths.map((path) => unlink(path).catch(() => undefined)),
+    fileIds.map((fileId) => deleteDocumentFile(fileId).catch(() => undefined)),
   );
 }
 
@@ -311,49 +337,27 @@ export async function uploadRevisedProposal(
     );
   }
 
-  // El escaneo ocurre antes de escribir: si falla, nada queda en disco.
-  for (const file of data.files) {
-    const scanResult = await antivirus.scan(file.buffer);
-    if (scanResult === 'infected') {
-      fail(
-        PROPOSAL_VERSION_ERROR_CODES.MALWARE_DETECTED,
-        'El archivo contiene malware y no puede guardarse.',
-        422,
-        'files',
-      );
-    }
-    if (scanResult === 'unavailable') {
-      fail(
-        PROPOSAL_VERSION_ERROR_CODES.SCAN_UNAVAILABLE,
-        'El servicio de analisis antivirus no esta disponible.',
-        503,
-        'files',
-      );
-    }
-  }
-
-  const dir = join(uploadBaseDir(), 'projects', String(data.projectId));
-  await mkdir(dir, { recursive: true });
-
+  // El documents-service escanea antes de guardar: si falla, no queda nada.
   const writtenFiles: Array<{
     docType: string;
-    fileName: string;
-    filePath: string;
+    fileId: string;
+    contentType: string;
     size: number;
     originalname: string;
   }> = [];
-  const writtenPaths: string[] = [];
 
   try {
     for (const file of data.files) {
-      const fileName = `${file.docType}_v${nextVersionNumber}_${Date.now()}_${writtenFiles.length}.pdf`;
-      const absolutePath = join(dir, fileName);
-      await writeFile(absolutePath, file.buffer);
-      writtenPaths.push(absolutePath);
+      const stored = await uploadDocumentFile({
+        buffer: file.buffer,
+        originalname: file.originalname,
+        size: file.size,
+        contentType: 'application/pdf',
+      }).catch(failFromDocuments);
       writtenFiles.push({
         docType: file.docType,
-        fileName,
-        filePath: absolutePath.split(sep).join('/'),
+        fileId: stored.fileId,
+        contentType: stored.contentType,
         size: file.size,
         originalname: file.originalname,
       });
@@ -379,7 +383,8 @@ export async function uploadRevisedProposal(
             proposal_version_id: newVersion.version_id,
             doc_type: file.docType as DocType,
             visibility: 'Shared_with_administration',
-            file_url: file.filePath,
+            file_id: file.fileId,
+            mime_type: file.contentType,
             version: nextVersionNumber,
             file_name: file.originalname,
             file_size: file.size,
@@ -444,7 +449,7 @@ export async function uploadRevisedProposal(
       } satisfies ProposalVersionView;
     });
   } catch (error) {
-    await removeFiles(writtenPaths);
+    await removeStoredFiles(writtenFiles.map((file) => file.fileId));
     if (isUniqueConstraintError(error)) {
       fail(
         PROPOSAL_VERSION_ERROR_CODES.VERSION_CONFLICT,

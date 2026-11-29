@@ -31,6 +31,7 @@ const document = {
   doc_type: 'methodology',
   visibility: 'Team_only',
   file_name: 'metodologia.pdf',
+  mime_type: 'application/pdf',
 };
 
 function buildService(client: Partial<AiClientService>) {
@@ -118,6 +119,23 @@ describe('AiIndexService.processPending (F2-08 / SOA)', () => {
 
     expect(remove).toHaveBeenCalledWith('/v1/index/project_document/7');
     expect(prisma.ai_Index_Job.delete).toHaveBeenCalledWith({ where: { id: 1 } });
+    expect(summary.deleted).toBe(1);
+  });
+
+  it('omite y purga los documentos que no son PDF', async () => {
+    (prisma.projectDocument.findUnique as any).mockResolvedValue({
+      ...document,
+      file_name: 'foto.png',
+      mime_type: 'image/png',
+    });
+    const post = vi.fn();
+    const remove = vi.fn().mockResolvedValue({ deleted: 1 });
+    const service = buildService({ post, delete: remove });
+
+    const summary = await service.processPending();
+
+    expect(post).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledWith('/v1/index/project_document/7');
     expect(summary.deleted).toBe(1);
   });
 

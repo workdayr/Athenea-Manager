@@ -1,7 +1,11 @@
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
 import { enqueueAiIndexJob } from '../ai/ai-index.enqueue.js';
 import { prisma } from '../db/prisma.js';
+import {
+  deleteDocumentFile,
+  DocumentsServiceError,
+  uploadDocumentFile,
+  type StoredFile,
+} from '../documents_client/documents.client.js';
 import type { DocType } from '../generated/prisma/client.js';
 import type { AuthenticatedUser } from '../projects/session.guard.js';
 import {
@@ -12,6 +16,7 @@ import {
   DOCUMENT_ERROR_CODES,
   documentErrorMessage,
   evidenceUploadAuditAction,
+  MIME_TYPES,
 } from './document-upload.constants.js';
 import {
   checkProjectQuota,
@@ -20,7 +25,6 @@ import {
   validateEvidenceUpload,
 } from './document-upload.policy.js';
 import { requiresAnonymizationCertification } from '../projects/project-ethics.policy.js';
-import { antivirus } from './antivirus.service.js';
 
 /** Error de dominio: se mapea a HTTP (DocumentsController) o GraphQL. */
 export class DocumentUploadError extends Error {
@@ -50,15 +54,12 @@ export interface UploadEvidenceResult {
   project_id: number;
   doc_type: string;
   visibility: string;
-  file_url: string;
+  file_id: string;
+  mime_type: string | null;
   version: number;
   file_name: string | null;
   file_size: number | null;
   uploaded_at: Date;
-}
-
-function uploadBaseDir(): string {
-  return resolve(process.env['UPLOAD_DIR'] ?? join(process.cwd(), 'uploads'));
 }
 
 function fail(
@@ -68,6 +69,39 @@ function fail(
   field?: string,
 ): never {
   throw new DocumentUploadError(code, message, httpStatus, field);
+}
+
+/**
+ * Traduce el fallo del documents-service al contrato del módulo. El antivirus
+ * y el almacenamiento ya no viven aquí: un 422 significa malware y un 503
+ * significa que no se pudo analizar o guardar (fail closed).
+ */
+function failFromDocuments(error: unknown): never {
+  if (error instanceof DocumentsServiceError) {
+    if (error.status === 422 || error.code === 'DOCS_REJECTED') {
+      fail(
+        DOCUMENT_ERROR_CODES.MALWARE_DETECTED,
+        'El archivo contiene malware y no puede guardarse.',
+        422,
+        'file',
+      );
+    }
+    if (error.status === 413 || error.code === 'DOCS_PAYLOAD_TOO_LARGE') {
+      fail(
+        DOCUMENT_ERROR_CODES.PAYLOAD_TOO_LARGE,
+        'El archivo excede los 25 MB permitidos.',
+        413,
+        'file',
+      );
+    }
+    fail(
+      DOCUMENT_ERROR_CODES.SCAN_UNAVAILABLE,
+      'El servicio de almacenamiento o análisis antivirus no está disponible.',
+      503,
+      'file',
+    );
+  }
+  throw error;
 }
 
 /**
@@ -185,32 +219,21 @@ export async function uploadEvidenceDocument(
     );
   }
 
-  // 5) Escaneo antivirus ANTES de escribir en disco (F-05: fail closed).
-  const scanResult = await antivirus.scan(file.buffer);
-  if (scanResult === 'infected') {
-    fail(
-      DOCUMENT_ERROR_CODES.MALWARE_DETECTED,
-      'El archivo contiene malware y no puede guardarse.',
-      422,
-      'file',
-    );
-  }
-  if (scanResult === 'unavailable') {
-    fail(
-      DOCUMENT_ERROR_CODES.SCAN_UNAVAILABLE,
-      'El servicio de analisis antivirus no esta disponible.',
-      503,
-      'file',
-    );
-  }
-
-  // 6) Escribe en disco y crea el registro (si falla el INSERT, se borra el archivo).
+  // 5) El documents-service escanea con clamd ANTES de guardar (F-05: fail
+  // closed). Si el antivirus no responde, no se guarda nada.
   const detected = detectFileType(file.buffer)!;
-  const dir = join(uploadBaseDir(), 'projects', String(projectId));
-  await mkdir(dir, { recursive: true });
-  const fileName = `${detected}_evidence_${Date.now()}.${detected}`;
-  const absolutePath = join(dir, fileName);
-  await writeFile(absolutePath, file.buffer);
+  const mimeType = MIME_TYPES[detected] ?? 'application/octet-stream';
+  let stored: StoredFile;
+  try {
+    stored = await uploadDocumentFile({
+      buffer: file.buffer,
+      originalname: file.originalname,
+      size: file.size,
+      contentType: mimeType,
+    });
+  } catch (error) {
+    failFromDocuments(error);
+  }
 
   try {
     // 6-7) Documento + vinculo al hito + auditoria en una sola transaccion:
@@ -221,7 +244,8 @@ export async function uploadEvidenceDocument(
           project_id: projectId,
           doc_type: 'evidence' as DocType,
           visibility: 'Team_only',
-          file_url: absolutePath.split(sep).join('/'),
+          file_id: stored.fileId,
+          mime_type: stored.contentType,
           version: 1,
           file_name: file.originalname,
           file_size: file.size,
@@ -257,14 +281,15 @@ export async function uploadEvidenceDocument(
       project_id: created.project_id,
       doc_type: created.doc_type,
       visibility: created.visibility,
-      file_url: created.file_url,
+      file_id: created.file_id,
+      mime_type: created.mime_type,
       version: created.version,
       file_name: created.file_name,
       file_size: created.file_size,
       uploaded_at: created.uploaded_at,
     };
   } catch (error) {
-    await unlink(absolutePath).catch(() => undefined);
+    await deleteDocumentFile(stored.fileId).catch(() => undefined);
     throw error;
   }
 }

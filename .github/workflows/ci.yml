@@ -112,6 +112,30 @@ jobs:
       - name: Pruebas unitarias
         run: uv run pytest -q
 
+  documents-service:
+    name: Documents Service (FastAPI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: documents-service
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: documents-service/uv.lock
+
+      - name: Instalar dependencias
+        run: uv sync --frozen
+
+      - name: Lint (ruff)
+        run: uv run ruff check .
+
+      - name: Pruebas unitarias
+        run: uv run pytest -q
+
   compose:
     name: Docker Compose (validación)
     runs-on: ubuntu-latest
@@ -122,7 +146,7 @@ jobs:
       # Compose exige que existan los `env_file` referenciados. En CI no hay
       # secretos, así que se crean vacíos solo para validar la sintaxis.
       - name: Crear env files vacíos
-        run: touch backend/.env frontend/.env ai-service/.env
+        run: touch backend/.env frontend/.env ai-service/.env documents-service/.env
 
       - name: Validar compose base
         run: docker compose -f docker-compose.yml config -q
@@ -138,6 +162,7 @@ jobs:
           - backend
           - frontend
           - ai-service
+          - documents-service
     steps:
       - uses: actions/checkout@v4
 

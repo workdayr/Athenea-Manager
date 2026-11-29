@@ -1,9 +1,12 @@
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
 import { ROLES } from '../auth/roles.constants.js';
 import { enqueueAiIndexJob } from '../ai/ai-index.enqueue.js';
 import { submitProposalToCall } from '../calls/calls.service.js';
 import { prisma } from '../db/prisma.js';
+import {
+  deleteDocumentFile,
+  DocumentsServiceError,
+  uploadDocumentFile,
+} from '../documents_client/documents.client.js';
 import type { DocType, Prisma } from '../generated/prisma/client.js';
 import { applyStatusTransition } from './project-lifecycle.service.js';
 import { canViewConfidentialProject } from './project-visibility.policy.js';
@@ -213,8 +216,32 @@ export interface UploadedFile {
   size: number;
 }
 
-function uploadBaseDir(): string {
-  return resolve(process.env['UPLOAD_DIR'] ?? join(process.cwd(), 'uploads'));
+function failFromDocuments(error: unknown): never {
+  if (error instanceof DocumentsServiceError) {
+    if (error.status === 422 || error.code === 'DOCS_REJECTED') {
+      fail(
+        PROJECT_ERROR_CODES.UNSUPPORTED_MEDIA_TYPE,
+        'El archivo fue rechazado por el análisis antivirus.',
+        422,
+        'file',
+      );
+    }
+    if (error.status === 413 || error.code === 'DOCS_PAYLOAD_TOO_LARGE') {
+      fail(
+        PROJECT_ERROR_CODES.PAYLOAD_TOO_LARGE,
+        'El archivo excede el tamaño máximo permitido.',
+        413,
+        'file',
+      );
+    }
+    fail(
+      PROJECT_ERROR_CODES.SERVICE_UNAVAILABLE,
+      'El almacenamiento de documentos no está disponible en este momento.',
+      503,
+      'file',
+    );
+  }
+  throw error;
 }
 
 /**
@@ -320,11 +347,12 @@ export async function uploadProjectDocument(
     );
   }
 
-  const dir = join(uploadBaseDir(), 'projects', String(projectId));
-  await mkdir(dir, { recursive: true });
-  const fileName = `${docType}_v1_${Date.now()}.pdf`;
-  const absolutePath = join(dir, fileName);
-  await writeFile(absolutePath, file.buffer);
+  const stored = await uploadDocumentFile({
+    buffer: file.buffer,
+    originalname: file.originalname,
+    size: file.size,
+    contentType: 'application/pdf',
+  }).catch(failFromDocuments);
 
   try {
     return await prisma.$transaction(async (tx) => {
@@ -333,7 +361,8 @@ export async function uploadProjectDocument(
           project_id: projectId,
           doc_type: docType as DocType,
           visibility: 'Shared_with_administration',
-          file_url: absolutePath.split(sep).join('/'),
+          file_id: stored.fileId,
+          mime_type: stored.contentType,
           version: 1,
           file_name: file.originalname,
           file_size: file.size,
@@ -419,7 +448,7 @@ export async function uploadProjectDocument(
       return createdDoc;
     });
   } catch (error) {
-    await unlink(absolutePath).catch(() => undefined);
+    await deleteDocumentFile(stored.fileId).catch(() => undefined);
     throw error;
   }
 }

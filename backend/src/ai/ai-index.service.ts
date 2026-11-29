@@ -135,6 +135,15 @@ export class AiIndexService {
       return null;
     }
 
+    // El ai-service solo extrae texto de PDFs. Evidencia de imagen u hoja de
+    // cálculo se queda fuera del índice (y se purga si antes estuvo).
+    if (!isPdfDocument(document)) {
+      this.logger.log(
+        `Documento ${document.document_id} omitido del RAG: ${document.mime_type ?? 'tipo desconocido'}.`,
+      );
+      return null;
+    }
+
     const documentType =
       AI_DOC_TYPE_LABELS[String(document.doc_type)] ?? String(document.doc_type);
     const shared = document.visibility === 'Shared_with_administration';
@@ -211,4 +220,19 @@ export class AiIndexService {
       );
     }
   }
+}
+
+function isPdfDocument(document: {
+  mime_type: string | null;
+  file_name: string | null;
+}): boolean {
+  if (document.mime_type) {
+    return document.mime_type === 'application/pdf';
+  }
+  // Filas legacy: sin mime_type se decide por la extensión. Si tampoco hay
+  // nombre, se asume PDF (comportamiento previo a F3).
+  if (!document.file_name) {
+    return true;
+  }
+  return document.file_name.toLowerCase().endsWith('.pdf');
 }

@@ -15,19 +15,21 @@ services:
     environment:
       # Dentro de la red de Compose, `localhost` es el propio contenedor:
       # clamd se alcanza por el nombre del servicio.
-      CLAMAV_HOST: clamav
-      CLAMAV_PORT: "3310"
+      # F3: el backend ya no habla con clamd; lo hace documents-service.
       # RF-014: correo saliente hacia Mailpit (captura local, sin relay).
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
-      # F1-08: los archivos subidos deben sobrevivir a los reinicios y
-      # entrar en el respaldo (ver docker/backup/README.md).
+      # F1-08: los archivos legacy (anteriores a F3) siguen en este volumen
+      # para poder migrarlos y servirlos mientras se completa el traslado.
       UPLOAD_DIR: /app/uploads
       # F2-08 / RF-018: el ai-service corre en Compose y se alcanza por su
       # nombre de servicio (red interna, sin puertos publicados).
       AI_SERVICE_URL: http://ai:8010
       # El ai-service descarga los PDFs del backend por la red interna.
       AI_CONTENT_BASE_URL: http://api:3001
+      # F3: los binarios nuevos viven en documents-service. El token llega
+      # por backend/.env (DOCUMENTS_SERVICE_TOKEN).
+      DOCUMENTS_SERVICE_URL: http://documents:8020
     volumes:
       - uploads:/app/uploads
     depends_on:
@@ -39,6 +41,8 @@ services:
         condition: service_started
       ai:
         condition: service_started
+      documents:
+        condition: service_healthy
     # F1-08: el orquestador solo enruta trafico si /health responde 200.
     healthcheck:
       test:
@@ -105,6 +109,42 @@ services:
       timeout: 15s
       retries: 20
       start_period: 60s
+    restart: unless-stopped
+
+  documents:
+    # F3 / SOA: archivos con BD propia (athenea_docs) y volumen propio. No
+    # publica puertos: solo lo alcanza `api` por la red interna.
+    build:
+      context: ./documents-service
+      dockerfile: Dockerfile
+    env_file:
+      - ./documents-service/.env
+    environment:
+      DOCS_DATABASE_URL: postgresql://docs_user:docs_dev_password@postgres:5432/athenea_docs
+      DOCS_STORAGE_DIR: /data/documents
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+      DOCS_SERVICE_HOST: 0.0.0.0
+      DOCS_SERVICE_PORT: "8020"
+    volumes:
+      - documents_data:/data/documents
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clamav:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import json,sys,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8020/health', timeout=10)); sys.exit(0 if d.get('status') == 'ok' else 1)",
+        ]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
 
   ollama:
@@ -195,4 +235,5 @@ services:
 volumes:
   pgdata:
   uploads:
+  documents_data:
   ollama:

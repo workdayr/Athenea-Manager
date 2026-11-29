@@ -4,6 +4,7 @@ import { join, resolve, sep } from 'node:path';
 import { ROLES } from '../auth/roles.constants.js';
 import { enqueueAiIndexJob } from '../ai/ai-index.enqueue.js';
 import { prisma } from '../db/prisma.js';
+import { deleteDocumentFile } from '../documents_client/documents.client.js';
 import { notifyUser } from '../notifications/notifications.service.js';
 import {
   ETHICS_ERROR_CODES,
@@ -283,7 +284,7 @@ export class ProjectEthicsService {
 
         const documents = await tx.projectDocument.findMany({
           where: { project_id: projectId },
-          select: { document_id: true, file_url: true },
+          select: { document_id: true, file_id: true, file_url: true },
         });
         const pi = await tx.project_User.findFirst({
           where: {
@@ -308,7 +309,13 @@ export class ProjectEthicsService {
         }
 
         for (const document of documents) {
-          await safeUnlink(document.file_url);
+          // F3: los binarios nuevos viven en documents-service; las filas
+          // legacy siguen en el volumen del backend (BR-013).
+          if (document.file_id) {
+            await deleteDocumentFile(document.file_id);
+          } else if (document.file_url) {
+            await safeUnlink(document.file_url);
+          }
           // F2-08 / SOA: purga los fragmentos del proyecto destruido.
           await enqueueAiIndexJob(
             tx,

@@ -9,23 +9,28 @@ vi.mock('../db/prisma.js', () => ({
   },
 }));
 
-vi.mock('node:fs/promises', () => ({
-  mkdir: vi.fn().mockResolvedValue(undefined),
-  writeFile: vi.fn().mockResolvedValue(undefined),
-  unlink: vi.fn().mockResolvedValue(undefined),
-}));
-
 vi.mock('../notifications/notifications.service.js', () => ({
   notifyRole: vi.fn().mockResolvedValue({}),
 }));
 
-vi.mock('../document_upload/antivirus.service.js', () => ({
-  antivirus: { scan: vi.fn().mockResolvedValue('ok') },
-}));
+vi.mock('../documents_client/documents.client.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('../documents_client/documents.client.js')
+    >();
+  return {
+    ...actual,
+    uploadDocumentFile: vi.fn(),
+    deleteDocumentFile: vi.fn(),
+  };
+});
 
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
-import { antivirus } from '../document_upload/antivirus.service.js';
 import { prisma } from '../db/prisma.js';
+import {
+  deleteDocumentFile,
+  DocumentsServiceError,
+  uploadDocumentFile,
+} from '../documents_client/documents.client.js';
 import { PROPOSAL_VERSION_ERROR_CODES } from './proposal-versions.constants.js';
 import {
   listProposalVersions,
@@ -139,16 +144,20 @@ function validUpload(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  (mkdir as any).mockResolvedValue(undefined);
-  (writeFile as any).mockResolvedValue(undefined);
-  (unlink as any).mockResolvedValue(undefined);
   (prisma.project.findUnique as any).mockImplementation(async (args: any) =>
     args?.select ? accessProject : mockProject,
   );
   (prisma.projectDocument.aggregate as any).mockResolvedValue({
     _sum: { file_size: 1024 * 1024 },
   });
-  (antivirus.scan as any).mockResolvedValue('ok');
+  (uploadDocumentFile as any).mockResolvedValue({
+    fileId: '22222222-2222-4222-8222-222222222222',
+    originalName: 'methodology_v2.pdf',
+    contentType: 'application/pdf',
+    sizeBytes: pdfBuffer.length,
+    sha256: 'abc',
+  });
+  (deleteDocumentFile as any).mockResolvedValue(undefined);
   mockTransaction();
 });
 
@@ -238,11 +247,13 @@ describe('uploadRevisedProposal', () => {
       httpStatus: 400,
       field: 'docTypes',
     });
-    expect(writeFile).not.toHaveBeenCalled();
+    expect(uploadDocumentFile).not.toHaveBeenCalled();
   });
 
-  it('no escribe archivos cuando el antivirus detecta malware', async () => {
-    (antivirus.scan as any).mockResolvedValue('infected');
+  it('no guarda archivos cuando el antivirus detecta malware', async () => {
+    (uploadDocumentFile as any).mockRejectedValue(
+      new DocumentsServiceError('DOCS_REJECTED', 'malware', 422),
+    );
 
     await expect(
       uploadRevisedProposal(piUser, validUpload() as never),
@@ -250,8 +261,7 @@ describe('uploadRevisedProposal', () => {
       code: PROPOSAL_VERSION_ERROR_CODES.MALWARE_DETECTED,
       httpStatus: 422,
     });
-    expect(mkdir).not.toHaveBeenCalled();
-    expect(writeFile).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('limpia los archivos si la transaccion falla', async () => {
@@ -260,7 +270,7 @@ describe('uploadRevisedProposal', () => {
     await expect(
       uploadRevisedProposal(piUser, validUpload() as never),
     ).rejects.toThrow('database down');
-    expect(unlink).toHaveBeenCalledTimes(1);
+    expect(deleteDocumentFile).toHaveBeenCalledTimes(1);
   });
 });
 

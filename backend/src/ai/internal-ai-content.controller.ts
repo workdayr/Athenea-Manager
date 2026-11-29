@@ -12,6 +12,10 @@ import { timingSafeEqual } from 'node:crypto';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { prisma } from '../db/prisma.js';
+import {
+  DocumentsServiceError,
+  openDocumentFile,
+} from '../documents_client/documents.client.js';
 
 /**
  * Endpoint interno para que el `ai-service` descargue el contenido de un
@@ -19,6 +23,9 @@ import { prisma } from '../db/prisma.js';
  *
  * No se publica en el gateway: solo lo alcanza la red interna de servicios.
  * Autenticación: `X-AI-Token` (mismo secreto servicio-a-servicio).
+ *
+ * F3: el binario vive en documents-service; este controlador conserva la
+ * autorización de alcance y hace de proxy interno.
  */
 @Controller('internal/ai/documents')
 export class InternalAiContentController {
@@ -56,6 +63,28 @@ export class InternalAiContentController {
       );
     }
 
+    if (document.file_id) {
+      try {
+        const opened = await openDocumentFile(document.file_id);
+        res.setHeader('Content-Type', document.mime_type ?? opened.contentType);
+        if (opened.contentLength !== null) {
+          res.setHeader('Content-Length', opened.contentLength);
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        opened.stream.pipe(res);
+        return;
+      } catch (error) {
+        throw mapDocumentsError(error);
+      }
+    }
+
+    // Compatibilidad con filas anteriores a F3.
+    if (!document.file_url) {
+      throw new HttpException(
+        'El archivo físico no está disponible.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
     const filePath = resolve(document.file_url);
     if (!existsSync(filePath)) {
       throw new HttpException(
@@ -65,7 +94,7 @@ export class InternalAiContentController {
     }
 
     const stat = statSync(filePath);
-    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Type', document.mime_type ?? 'application/pdf');
     res.setHeader('Content-Length', stat.size);
     res.setHeader('Cache-Control', 'no-store');
 
@@ -99,4 +128,23 @@ export class InternalAiContentController {
       );
     }
   }
+}
+
+function mapDocumentsError(error: unknown): HttpException {
+  if (error instanceof DocumentsServiceError) {
+    if (error.code === 'DOCS_NOT_FOUND') {
+      return new HttpException(
+        'El archivo físico no está disponible.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return new HttpException(
+      'El almacenamiento de documentos no está disponible en este momento.',
+      HttpStatus.SERVICE_UNAVAILABLE,
+    );
+  }
+  return new HttpException(
+    'No se pudo obtener el contenido del documento.',
+    HttpStatus.INTERNAL_SERVER_ERROR,
+  );
 }

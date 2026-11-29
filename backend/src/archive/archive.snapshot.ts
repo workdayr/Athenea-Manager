@@ -23,7 +23,9 @@ export interface ArchiveProjectRow {
     milestone_id: number | null;
     doc_type: string;
     visibility: string;
-    file_url: string;
+    file_id?: string | null;
+    file_url: string | null;
+    mime_type?: string | null;
     version: number;
     file_name: string | null;
     file_size: number | null;
@@ -87,7 +89,9 @@ export interface ArchiveSnapshot {
     milestoneId: number | null;
     docType: string;
     visibility: string;
-    fileUrl: string;
+    fileId: string | null;
+    fileUrl: string | null;
+    mimeType: string | null;
     version: number;
     fileName: string | null;
     fileSize: number | null;
@@ -168,7 +172,9 @@ export function buildArchiveSnapshot(
       milestoneId: document.milestone_id,
       docType: document.doc_type,
       visibility: document.visibility,
+      fileId: document.file_id ?? null,
       fileUrl: document.file_url,
+      mimeType: document.mime_type ?? null,
       version: document.version,
       fileName: document.file_name,
       fileSize: document.file_size,

@@ -41,11 +41,15 @@ services:
     ports: !override
       - "127.0.0.1:3005:3001"
     volumes:
-      # Reemplaza el volumen nombrado `uploads` por una carpeta real de D:.
-      # UPLOAD_DIR sigue siendo /app/uploads: las rutas absolutas guardadas
-      # en projectDocument.file_url no cambian. El ai-service nativo ya no
-      # lee esta carpeta: descarga los PDFs por HTTP (AI_CONTENT_BASE_URL).
+      # F3: solo quedan aqui los archivos legacy. Los binarios nuevos viven
+      # en el volumen de documents-service.
       - D:/Athenea/uploads:/app/uploads
+
+  documents:
+    restart: unless-stopped
+    volumes: !override
+      # Persistir los archivos fuera del volumen Docker, como los uploads.
+      - D:/Athenea/documents:/data/documents
 
   web:
     ports: !override

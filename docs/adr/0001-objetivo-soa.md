@@ -99,8 +99,7 @@ Comandos ejecutados en `fix/soa` antes de tocar arquitectura:
 | AI service | `uv run pytest -q` | 5 pruebas nuevas de utilidades |
 | Compose | `docker compose -f docker-compose.yml config -q` | OK |
 
-`docker-compose.prod.yml` no se valida todavía: contiene la ruta `D:\Athenea\uploads`
-que se elimina en F2/F5.
+`docker-compose.prod.yml` se valida con `docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q` desde F3 (con env files temporales en CI/local).
 
 ## Avance de F1 (2026-11-28)
 
@@ -126,6 +125,24 @@ que se elimina en F2/F5.
   `AI_CONTENT_BASE_URL=http://api:3001`; se elimina `host.docker.internal`.
 - El healthcheck de `ai` exige `status: ok` (Ollama + esquema `ai`), por lo
   que en el primer arranque tarda lo que tarden los modelos.
+
+## Avance de F3 (2026-11-28)
+
+- Nuevo `documents-service` (FastAPI + psycopg) con **BD propia**
+  (`athenea_docs`, rol `docs_user`) y **volumen propio**
+  (`documents_data`). Expone `POST/GET/DELETE /v1/files` con `X-Docs-Token`.
+- El antivirus clamd se traslada al servicio: escanea en memoria antes de
+  escribir, con fail closed. El backend elimina `antivirus.service.ts` y ya
+  no habla con clamd.
+- `ProjectDocument` gana `file_id` (UUID del documents-service), `mime_type`
+  y `file_url` nullable; `Decision_Report` gana `file_id`. Las filas legacy
+  sin `file_id` se siguen sirviendo desde el volumen `uploads`.
+- Los dictámenes PDF se generan en el backend y se suben al servicio; la
+  descarga y el contenido interno para el RAG hacen de proxy.
+- El RAG solo indexa PDFs: la evidencia de imagen u hoja de cálculo se omite
+  y se purga del índice.
+- Compose añade `documents` (sin puertos publicados) y CI construye su
+  imagen y ejecuta `ruff`/`pytest`.
 
 ## Criterios de aceptación globales
 
