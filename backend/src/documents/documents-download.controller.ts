@@ -10,8 +10,15 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiProduces,
+  ApiTags,
+} from '@nestjs/swagger';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { ApiError } from '../common/errors/api-error.js';
 import { prisma } from '../db/prisma.js';
 import {
   DocumentsServiceError,
@@ -25,6 +32,8 @@ import {
 } from './document-token.service.js';
 import { isInstitutionalRole } from './documents.policy.js';
 
+@ApiTags('Documentos')
+@ApiBearerAuth()
 @Controller('documents')
 export class DocumentsDownloadController {
   /**
@@ -32,6 +41,7 @@ export class DocumentsDownloadController {
    * GET /documents/:id/download
    */
   @Get(':id/download')
+  @ApiOperation({ summary: 'Solicita una URL firmada de descarga' })
   @UseGuards(SessionGuard)
   async getDownloadUrl(
     @Param('id', ParseIntPipe) documentId: number,
@@ -92,6 +102,8 @@ export class DocumentsDownloadController {
    * legacy sin `file_id` siguen sirviéndose desde el volumen del backend.
    */
   @Get(':id/file')
+  @ApiOperation({ summary: 'Descarga el archivo con el token firmado' })
+  @ApiProduces('application/octet-stream')
   async streamFile(
     @Param('id', ParseIntPipe) documentId: number,
     @Query('token') token: string,
@@ -173,20 +185,25 @@ export class DocumentsDownloadController {
   }
 }
 
-function mapDocumentsError(error: unknown): HttpException {
+function mapDocumentsError(error: unknown): ApiError {
   if (error instanceof DocumentsServiceError) {
     if (error.code === 'DOCS_NOT_FOUND') {
-      return new HttpException(
+      return new ApiError(
+        'DOCS_NOT_FOUND',
         'El archivo físico no se encuentra disponible.',
         HttpStatus.NOT_FOUND,
       );
     }
-    return new HttpException(
+    return new ApiError(
+      error.code,
       'El almacenamiento de documentos no está disponible en este momento.',
-      HttpStatus.SERVICE_UNAVAILABLE,
+      error.code === 'DOCS_TIMEOUT'
+        ? HttpStatus.GATEWAY_TIMEOUT
+        : HttpStatus.SERVICE_UNAVAILABLE,
     );
   }
-  return new HttpException(
+  return new ApiError(
+    'INTERNAL_ERROR',
     'No se pudo descargar el documento.',
     HttpStatus.INTERNAL_SERVER_ERROR,
   );

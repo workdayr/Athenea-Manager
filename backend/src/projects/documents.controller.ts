@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  HttpException,
   Param,
   ParseIntPipe,
   Post,
@@ -11,7 +10,15 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
+import { ApiError } from '../common/errors/api-error.js';
 import { CurrentUser } from './current-user.decorator.js';
 import { MAX_FILE_BYTES } from './projects.constants.js';
 import { ProjectReadOnlyError } from './project-write-guard.js';
@@ -26,10 +33,24 @@ import { SessionGuard } from './session.guard.js';
  * REST para binarios (RF-016): GraphQL no transporta multipart.
  * `POST /projects/:id/documents` con `file` (PDF) + `docType` (texto).
  */
+@ApiTags('Documentos')
+@ApiBearerAuth()
 @Controller('projects')
 @UseGuards(SessionGuard)
 export class DocumentsController {
   @Post(':id/documents')
+  @ApiOperation({ summary: 'Sube un documento obligatorio del proyecto (PDF)' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file', 'docType'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+        docType: { type: 'string' },
+      },
+    },
+  })
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
@@ -68,7 +89,7 @@ export class DocumentsController {
         error instanceof ProjectError ||
         error instanceof ProjectReadOnlyError
       ) {
-        throw new HttpException(error.message, error.httpStatus);
+        throw ApiError.fromDomain(error) ?? error;
       }
       throw error;
     }

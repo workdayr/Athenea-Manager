@@ -24,12 +24,14 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.security import APIKeyHeader
 
 from .config import Settings, get_settings
 from .content import extract_pdf_text, fetch_content, validate_content_url
 from .db import create_pool, init_schema
+from .errors import ApiError, error_body, get_request_id, install_error_handlers
 from .factory import build_ollama
 from .generation import BLOCKED_TEXT, generate_answer, is_injection, refusal
 from .ingest import IndexSource, delete_source, index_source
@@ -92,16 +94,23 @@ app = FastAPI(
     description="RAG local sobre documentos institucionales y de proyecto autorizados.",
     version="0.2.0",
     lifespan=lifespan,
+    openapi_url="/v1/openapi.json",
+    docs_url=None,
+    redoc_url=None,
 )
+install_error_handlers(app)
+
+
+ai_token_header = APIKeyHeader(name="X-AI-Token", auto_error=False)
 
 
 def require_token(
     request: Request,
-    x_ai_token: Annotated[str | None, Header(alias="X-AI-Token")] = None,
+    x_ai_token: Annotated[str | None, Depends(ai_token_header)] = None,
 ) -> None:
     expected: str = request.app.state.settings.ai_service_token
     if not x_ai_token or not secrets.compare_digest(x_ai_token, expected):
-        raise HTTPException(status_code=401, detail="Token de servicio inválido.")
+        raise ApiError(401, "UNAUTHORIZED", "Token de servicio inválido.")
 
 
 def enforce_rate_limit(request: Request, key: str) -> None:
@@ -115,19 +124,24 @@ def enforce_rate_limit(request: Request, key: str) -> None:
     while bucket and now - bucket[0] > 60.0:
         bucket.popleft()
     if len(bucket) >= limit:
-        raise HTTPException(
-            status_code=429,
-            detail="Demasiadas consultas en poco tiempo. Intenta de nuevo en un minuto.",
+        raise ApiError(
+            429,
+            "RATE_LIMITED",
+            "Demasiadas consultas en poco tiempo. Intenta de nuevo en un minuto.",
         )
     bucket.append(now)
 
 
 @app.exception_handler(OllamaError)
-async def ollama_error_handler(_: Request, exc: OllamaError) -> JSONResponse:
+async def ollama_error_handler(request: Request, exc: OllamaError) -> JSONResponse:
     log.error("Fallo de Ollama: %s", exc)
     return JSONResponse(
         status_code=503,
-        content={"detail": "El modelo local no está disponible. Revisa Ollama."},
+        content=error_body(
+            "OLLAMA_UNAVAILABLE",
+            "El modelo local no está disponible. Revisa Ollama.",
+            get_request_id(request),
+        ),
     )
 
 
@@ -205,7 +219,7 @@ async def index(payload: IndexRequest, request: Request) -> IndexResponse:
     enforce_rate_limit(request, "index")
 
     if not request.app.state.schema_ready:
-        raise HTTPException(status_code=503, detail="El esquema ai no está disponible.")
+        raise ApiError(503, "AI_SCHEMA_UNAVAILABLE", "El esquema ai no está disponible.")
 
     settings: Settings = request.app.state.settings
     ollama = request.app.state.ollama
@@ -214,17 +228,21 @@ async def index(payload: IndexRequest, request: Request) -> IndexResponse:
     content = payload.content
     if content is None:
         if not payload.content_url:
-            raise HTTPException(
-                status_code=400,
-                detail="Indica `content` o `contentUrl`.",
+            raise ApiError(
+                400,
+                "VALIDATION_ERROR",
+                "Indica `content` o `contentUrl`.",
+                "contentUrl",
             )
         if not validate_content_url(
             payload.content_url,
             settings.allowed_content_origins,
         ):
-            raise HTTPException(
-                status_code=400,
-                detail="El origen de `contentUrl` no está permitido.",
+            raise ApiError(
+                400,
+                "CONTENT_URL_NOT_ALLOWED",
+                "El origen de `contentUrl` no está permitido.",
+                "contentUrl",
             )
         try:
             data, content_type = await fetch_content(
@@ -234,9 +252,10 @@ async def index(payload: IndexRequest, request: Request) -> IndexResponse:
             )
         except httpx.HTTPError as exc:
             log.warning("No se pudo descargar %s: %s", payload.content_url, exc)
-            raise HTTPException(
-                status_code=502,
-                detail="No se pudo obtener el contenido del documento.",
+            raise ApiError(
+                502,
+                "CONTENT_UNAVAILABLE",
+                "No se pudo obtener el contenido del documento.",
             ) from exc
 
         if payload.source_type == "project_document" or "pdf" in content_type:
@@ -282,7 +301,7 @@ async def delete_index(
     enforce_rate_limit(request, "delete")
 
     if not request.app.state.schema_ready:
-        raise HTTPException(status_code=503, detail="El esquema ai no está disponible.")
+        raise ApiError(503, "AI_SCHEMA_UNAVAILABLE", "El esquema ai no está disponible.")
 
     deleted = await delete_source(
         request.app.state.pool,

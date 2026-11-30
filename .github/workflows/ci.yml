@@ -136,6 +136,63 @@ jobs:
       - name: Pruebas unitarias
         run: uv run pytest -q
 
+  contracts:
+    name: Contratos (OpenAPI/SDL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: postgresql://placeholder:placeholder@localhost:5432/placeholder
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: backend/pnpm-lock.yaml
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            ai-service/uv.lock
+            documents-service/uv.lock
+
+      - name: Instalar backend
+        working-directory: backend
+        run: pnpm install --frozen-lockfile
+
+      - name: Generar cliente Prisma
+        working-directory: backend
+        run: pnpm exec prisma generate
+
+      - name: Instalar ai-service
+        working-directory: ai-service
+        run: uv sync --frozen
+
+      - name: Instalar documents-service
+        working-directory: documents-service
+        run: uv sync --frozen
+
+      - name: Exportar contratos
+        run: |
+          (cd backend && pnpm contracts:export)
+          (cd ai-service && uv run python -m scripts.export_openapi)
+          (cd documents-service && uv run python -m scripts.export_openapi)
+
+      - name: Verificar contratos versionados
+        run: |
+          if [ -n "$(git status --porcelain docs/api)" ]; then
+            git --no-pager diff -- docs/api
+            echo "Los contratos cambiaron. Ejecuta los exportadores y commitea docs/api."
+            exit 1
+          fi
+
   compose:
     name: Docker Compose (validación)
     runs-on: ubuntu-latest

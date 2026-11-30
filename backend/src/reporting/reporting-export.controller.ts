@@ -8,6 +8,12 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiProduces,
+  ApiTags,
+} from '@nestjs/swagger';
 import { PAGINATION_MAX_PAGE_SIZE } from '../common/pagination/pagination.policy.js';
 import {
   SessionGuard,
@@ -102,11 +108,15 @@ function sendFile(
  * estadistico. Respeta los filtros de la query, la visibilidad BR-007 y
  * oculta el presupuesto al Comité (el servicio ya lo entrega en null).
  */
+@ApiTags('Reportes')
+@ApiBearerAuth()
 @Controller('reports')
 export class ReportingExportController {
   constructor(private readonly reportingService: ReportingService) {}
 
   @Get('coordinator/export')
+  @ApiOperation({ summary: 'Exporta el tablero del coordinador (CSV o PDF)' })
+  @ApiProduces('text/csv', 'application/pdf')
   @UseGuards(SessionGuard)
   async exportCoordinator(
     @CurrentUser() user: AuthenticatedUser,
@@ -156,6 +166,8 @@ export class ReportingExportController {
   }
 
   @Get('statistical/export')
+  @ApiOperation({ summary: 'Exporta el reporte estadístico (CSV o PDF)' })
+  @ApiProduces('text/csv', 'application/pdf')
   @UseGuards(SessionGuard)
   async exportStatistical(
     @CurrentUser() user: AuthenticatedUser,

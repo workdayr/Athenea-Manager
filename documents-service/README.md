@@ -34,6 +34,10 @@ servicio nunca lee tablas del backend.
 
 Todos los endpoints salvo `/health` exigen `X-Docs-Token`.
 
+El contrato OpenAPI se publica en `/v1/openapi.json` (sin UI) y se versiona
+en `docs/api/documents-service.openapi.json`. Los errores siguen el contrato
+común `{ code, message, field, requestId }` descrito en `docs/api/README.md`.
+
 La subida responde:
 
 ```json

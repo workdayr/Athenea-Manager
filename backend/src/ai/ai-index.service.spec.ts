@@ -69,7 +69,7 @@ describe('AiIndexService.processPending (F2-08 / SOA)', () => {
       visibility: 'team',
       roleAccess: [],
       contentUrl:
-        'http://api:3001/internal/ai/documents/project_document/7/content',
+        'http://api:3001/v1/internal/ai/documents/project_document/7/content',
     });
     expect(prisma.ai_Index_Job.delete).toHaveBeenCalledWith({ where: { id: 1 } });
     expect(summary.indexed).toBe(1);

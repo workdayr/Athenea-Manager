@@ -23,12 +23,14 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.security import APIKeyHeader
 
 from .antivirus import scan
 from .config import get_settings
 from .db import create_pool, init_schema
+from .errors import ApiError, install_error_handlers
 from .models import FileMetadata, HealthResponse
 from .storage import FileStorage, StorageError
 
@@ -58,16 +60,27 @@ async def lifespan(app: FastAPI):
         await pool.close()
 
 
-app = FastAPI(title="Athenea documents-service", version="0.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="Athenea documents-service",
+    version="0.1.0",
+    lifespan=lifespan,
+    openapi_url="/v1/openapi.json",
+    docs_url=None,
+    redoc_url=None,
+)
+install_error_handlers(app)
+
+
+docs_token_header = APIKeyHeader(name="X-Docs-Token", auto_error=False)
 
 
 def require_token(
     request: Request,
-    x_docs_token: Annotated[str | None, Header(alias="X-Docs-Token")] = None,
+    x_docs_token: Annotated[str | None, Depends(docs_token_header)] = None,
 ) -> None:
     expected: str = request.app.state.settings.docs_service_token
     if not x_docs_token or not secrets.compare_digest(x_docs_token, expected):
-        raise HTTPException(status_code=401, detail="Token de servicio inválido.")
+        raise ApiError(401, "UNAUTHORIZED", "Token de servicio inválido.")
 
 
 TokenGuard = Depends(require_token)
@@ -88,7 +101,9 @@ def _parse_file_id(raw: str) -> uuid.UUID:
     try:
         return uuid.UUID(raw)
     except (ValueError, AttributeError) as exc:
-        raise HTTPException(status_code=400, detail="Identificador de archivo inválido.") from exc
+        raise ApiError(
+            400, "VALIDATION_ERROR", "Identificador de archivo inválido.", "fileId"
+        ) from exc
 
 
 async def _read_limited(upload: UploadFile, limit: int) -> bytes:
@@ -101,9 +116,14 @@ async def _read_limited(upload: UploadFile, limit: int) -> bytes:
             break
         buffer.extend(chunk)
         if len(buffer) > limit:
-            raise HTTPException(status_code=413, detail="El archivo excede el tamaño máximo.")
+            raise ApiError(
+                413,
+                "PAYLOAD_TOO_LARGE",
+                "El archivo excede el tamaño máximo.",
+                "file",
+            )
     if not buffer:
-        raise HTTPException(status_code=400, detail="El archivo está vacío.")
+        raise ApiError(400, "VALIDATION_ERROR", "El archivo está vacío.", "file")
     return bytes(buffer)
 
 
@@ -147,14 +167,17 @@ async def upload_file(
         timeout_ms=settings.antivirus_timeout_ms,
     )
     if verdict == "infected":
-        raise HTTPException(
-            status_code=422,
-            detail="El archivo contiene malware y no puede guardarse.",
+        raise ApiError(
+            422,
+            "MALWARE_DETECTED",
+            "El archivo contiene malware y no puede guardarse.",
+            "file",
         )
     if verdict == "unavailable":
-        raise HTTPException(
-            status_code=503,
-            detail="El servicio de análisis antivirus no está disponible.",
+        raise ApiError(
+            503,
+            "ANTIVIRUS_UNAVAILABLE",
+            "El servicio de análisis antivirus no está disponible.",
         )
 
     file_id = uuid.uuid4()
@@ -213,12 +236,14 @@ async def download_file(
         ).fetchone()
 
     if not row:
-        raise HTTPException(status_code=404, detail="El archivo no existe.")
+        raise ApiError(404, "NOT_FOUND", "El archivo no existe.")
 
     try:
         path = storage.path(row["storage_path"])
     except StorageError as exc:
-        raise HTTPException(status_code=404, detail="El archivo físico no está disponible.") from exc
+        raise ApiError(
+            404, "FILE_UNAVAILABLE", "El archivo físico no está disponible."
+        ) from exc
 
     return FileResponse(
         path,

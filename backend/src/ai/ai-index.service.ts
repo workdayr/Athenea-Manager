@@ -158,7 +158,7 @@ export class AiIndexService {
       documentType,
       visibility: shared ? 'shared' : 'team',
       roleAccess: shared ? [...AI_ADMIN_ROLES] : [],
-      contentUrl: `${resolveAiContentBaseUrl()}/internal/ai/documents/project_document/${document.document_id}/content`,
+      contentUrl: `${resolveAiContentBaseUrl()}/v1/internal/ai/documents/project_document/${document.document_id}/content`,
     };
   }
 

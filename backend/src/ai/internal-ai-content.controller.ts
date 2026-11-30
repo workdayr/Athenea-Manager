@@ -8,6 +8,7 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { ApiExcludeController } from '@nestjs/swagger';
 import { timingSafeEqual } from 'node:crypto';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -27,6 +28,7 @@ import {
  * F3: el binario vive en documents-service; este controlador conserva la
  * autorización de alcance y hace de proxy interno.
  */
+@ApiExcludeController()
 @Controller('internal/ai/documents')
 export class InternalAiContentController {
   @Get(':sourceType/:sourceId/content')

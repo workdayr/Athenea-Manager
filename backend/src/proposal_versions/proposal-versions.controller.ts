@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  HttpException,
   Param,
   ParseIntPipe,
   Post,
@@ -11,10 +10,18 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
 import { ROLES } from '../auth/roles.constants.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { RolesGuard } from '../auth/roles.guard.js';
+import { ApiError } from '../common/errors/api-error.js';
 import { CurrentUser } from '../projects/current-user.decorator.js';
 import { MAX_FILE_BYTES } from '../projects/projects.constants.js';
 import { ProjectReadOnlyError } from '../projects/project-write-guard.js';
@@ -32,11 +39,29 @@ interface RequestWithIp {
   headers?: Record<string, string | string[] | undefined>;
 }
 
+@ApiTags('Propuestas')
+@ApiBearerAuth()
 @Controller('projects')
 @UseGuards(SessionGuard, RolesGuard)
 export class ProposalVersionsController {
   @Post(':id/proposal-versions')
   @Roles(ROLES.PRINCIPAL_INVESTIGATOR)
+  @ApiOperation({ summary: 'Sube una nueva versión corregida de la propuesta' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['files'],
+      properties: {
+        files: {
+          type: 'array',
+          items: { type: 'string', format: 'binary' },
+        },
+        comment: { type: 'string' },
+        docTypes: { type: 'string', description: 'JSON con el tipo de cada archivo' },
+      },
+    },
+  })
   @UseInterceptors(
     FilesInterceptor('files', 10, {
       storage: memoryStorage(),
@@ -101,7 +126,7 @@ export class ProposalVersionsController {
         error instanceof ProposalVersionError ||
         error instanceof ProjectReadOnlyError
       ) {
-        throw new HttpException(error.message, error.httpStatus);
+        throw ApiError.fromDomain(error) ?? error;
       }
       throw error;
     }

@@ -1,0 +1,781 @@
+type PageInfoGql {
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+}
+
+type AdminUserGql {
+  id: ID!
+  name: String!
+  email: String!
+  emailVerified: Boolean!
+  role: Role!
+  createdAt: DateTime!
+  lockedUntil: DateTime
+}
+
+enum Role {
+  STUDENT
+  PRINCIPAL_INVESTIGATOR
+  COORDINATOR
+  COMMITTEE
+  ADMINISTRATOR
+}
+
+"""
+A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
+"""
+scalar DateTime
+
+type AdminUserPageGql {
+  items: [AdminUserGql!]!
+  total: Int!
+  page: Int!
+  pageSize: Int!
+  pageInfo: PageInfoGql!
+}
+
+type ArchivedProjectGql {
+  projectId: Int!
+  title: String!
+  status: String!
+  archivedAt: DateTime!
+  snapshotHash: String!
+}
+
+type ArchivedProjectPageGql {
+  items: [ArchivedProjectGql!]!
+  total: Int!
+  page: Int!
+  pageSize: Int!
+  pageInfo: PageInfoGql!
+}
+
+type ArchiveAlertGql {
+  alertId: ID!
+  projectId: Int
+  attemptedAt: DateTime!
+  errorMessage: String!
+  resolvedAt: DateTime
+}
+
+type ArchiveOutcomeGql {
+  status: String!
+  projectId: Int!
+  reason: String
+  error: String
+  snapshotHash: String
+  archiveId: Int
+}
+
+type ArchiveBatchResultGql {
+  scanned: Int!
+  archived: Int!
+  skipped: Int!
+  failed: Int!
+}
+
+type AssistantCitationGql {
+  id: ID!
+  projectId: Int
+  documentId: ID!
+  documentTitle: String!
+  documentType: String!
+  section: String
+  page: Int
+  excerpt: String!
+}
+
+type AssistantAnswerGql {
+  id: ID!
+  content: String!
+  grounded: Boolean!
+  refusalReason: String
+  citations: [AssistantCitationGql!]!
+  createdAt: DateTime!
+}
+
+type AuditLogGql {
+  logId: ID!
+  actorId: String!
+  actorName: String!
+  action: String!
+  targetId: String!
+  sourceIp: String!
+  timestamp: DateTime!
+}
+
+type AuditLogPageGql {
+  items: [AuditLogGql!]!
+  total: Int!
+  page: Int!
+  pageSize: Int!
+  pageInfo: PageInfoGql!
+}
+
+type CallGql {
+  callId: ID!
+  title: String!
+  description: String!
+  datePublished: DateTime
+  deadline: DateTime!
+  applicationCap: Int!
+  applicationCount: Int!
+  status: CallStatus!
+  remainingSlots: Int!
+}
+
+enum CallStatus {
+  DRAFT
+  OPEN
+  CLOSED
+}
+
+type ProjectDocumentGql {
+  documentId: Int!
+  projectId: Int!
+  docType: DocType!
+  visibility: DocumentVisibility!
+  fileName: String
+  fileSize: Int
+  version: Int!
+  uploadedAt: DateTime!
+  mandatoryReview: Boolean!
+  canChangeVisibility: Boolean!
+  reviewStatus: DocumentReviewStatus!
+  reviewedAt: DateTime
+  reviewerName: String
+  reviewNotes: String
+  canReview: Boolean!
+}
+
+"""Tipo documental del expediente del proyecto."""
+enum DocType {
+  HYPOTHESIS
+  ABSTRACT
+  METHODOLOGY
+  RATIONALE
+  RESULTS
+  ETHICS_APPROVAL
+  EVIDENCE
+}
+
+"""
+Team_only = solo el equipo del proyecto; Shared_with_administration = tambien administracion.
+"""
+enum DocumentVisibility {
+  TEAM_ONLY
+  SHARED_WITH_ADMINISTRATION
+}
+
+"""
+Pending = aun no revisado; Approved = aprobado por la administracion; Rejected = rechazado.
+"""
+enum DocumentReviewStatus {
+  Pending
+  Approved
+  Rejected
+}
+
+type NotificationGql {
+  notificationId: ID!
+  type: NotificationType!
+  title: String!
+  message: String!
+  link: String
+  readAt: DateTime
+  createdAt: DateTime!
+}
+
+enum NotificationType {
+  Decision
+  Milestone
+  Evidence
+  Archive
+  Role
+  Invitation
+  Deadline
+  System
+}
+
+type NotificationPageGql {
+  items: [NotificationGql!]!
+  total: Int!
+  page: Int!
+  pageSize: Int!
+  pageInfo: PageInfoGql!
+  unreadCount: Int!
+}
+
+type ProductAuthorGql {
+  userId: ID!
+  name: String!
+  email: String!
+  authorOrder: Int!
+}
+
+type ResearchProductGql {
+  productId: ID!
+  projectId: Int!
+  productType: ProductType!
+  urlDoi: String!
+  title: String
+  createdAt: DateTime!
+  authors: [ProductAuthorGql!]!
+}
+
+"""Tipo de producto de investigacion academica / cientifica."""
+enum ProductType {
+  JOURNAL_ARTICLE
+  CONFERENCE_PRESENTATION
+  SOFTWARE
+  PATENT
+  THESIS
+}
+
+type ProposalTeamMemberGql {
+  userId: ID!
+  name: String!
+  email: String!
+  projectRole: String!
+}
+
+type EvaluationRecordGql {
+  evaluationId: ID!
+  reviewerId: String!
+  reviewerName: String!
+  decision: EvaluationDecision!
+  justification: String!
+  createdAt: DateTime!
+}
+
+enum EvaluationDecision {
+  Approved
+  Rejected
+  Revision_Required
+}
+
+type ConflictGql {
+  conflictId: ID!
+  projectId: Int!
+  projectTitle: String!
+  reviewerId: String!
+  reviewerName: String!
+  status: ConflictStatus!
+  detectedAt: DateTime!
+  matchedSurnames: [String!]!
+  resolvedAt: DateTime
+  resolutionNote: String
+}
+
+enum ConflictStatus {
+  Pending
+  Cleared
+  Confirmed
+}
+
+type ProposalSummaryGql {
+  projectId: ID!
+  title: String!
+  status: String!
+  hasConflict: Boolean!
+  matchedSurnames: [String!]!
+  conflictStatus: ConflictStatus
+}
+
+type ProposalContextGql {
+  projectId: ID!
+  title: String!
+  objectives: String!
+  status: String!
+  startDate: DateTime!
+  endDate: DateTime!
+  team: [ProposalTeamMemberGql!]!
+  evaluations: [EvaluationRecordGql!]!
+  conflict: ConflictGql
+  canEvaluate: Boolean!
+  matchedSurnames: [String!]!
+  blockReason: String
+}
+
+type DecisionReportGql {
+  reportId: ID!
+  evaluationId: Int!
+  status: DecisionReportStatus!
+  readyAt: DateTime
+  error: String
+  attempts: Int!
+}
+
+enum DecisionReportStatus {
+  Pending
+  Ready
+  Failed
+}
+
+type DecisionResultGql {
+  evaluationId: ID!
+  projectId: Int!
+  status: String!
+  decision: EvaluationDecision!
+}
+
+type ProjectTeamMemberGql {
+  name: String!
+  role: String!
+}
+
+type ProjectGql {
+  projectId: ID!
+  title: String!
+  objectives: String!
+  startDate: DateTime!
+  endDate: DateTime!
+  status: ProjectStatus!
+  callId: Int
+  piName: String
+  callTitle: String
+  team: [ProjectTeamMemberGql!]!
+  milestonesTotal: Int!
+  milestonesCompleted: Int!
+  budgetEnabled: Boolean!
+  budgetSpent: Float
+  isReadOnly: Boolean!
+  archivedAt: DateTime
+  isConfidential: Boolean!
+  researchInvolvesHumans: Boolean!
+  researchInvolvesAnimals: Boolean!
+  usesSensitiveData: Boolean!
+  anonymizationCertified: Boolean!
+  anonymizationCertifiedAt: DateTime
+  retentionDeleteAt: DateTime
+  retentionNotifiedAt: DateTime
+  retentionDeletedAt: DateTime
+  statusChangedAt: DateTime!
+}
+
+enum ProjectStatus {
+  Draft
+  Proposed
+  Under_Review
+  Approved
+  Active
+  Completed
+  Closed
+  Rejected
+  Suspended
+}
+
+type ProposalVersionGql {
+  versionId: ID!
+  projectId: Int!
+  versionNumber: Int!
+  submittedBy: String!
+  submitterName: String
+  submittedAt: DateTime!
+  status: ProjectStatus!
+  decision: ProposalVersionDecision
+  submitterComment: String
+  committeeComments: String
+  decidedAt: DateTime
+  reviewerName: String
+  createdAt: DateTime!
+  documents: [ProjectDocumentGql!]!
+}
+
+"""Dictamen del comite sobre una version de la propuesta."""
+enum ProposalVersionDecision {
+  Approved
+  Rejected
+  Revision_Required
+}
+
+type ProposalVersionStateGql {
+  projectId: Int!
+  maxVersions: Int!
+  versionsUsed: Int!
+  remainingVersions: Int!
+  nextVersionNumber: Int!
+  canUpload: Boolean!
+  blockedReason: String
+}
+
+type AnonymizationCertificationGql {
+  projectId: Int!
+  certified: Boolean!
+  certifiedAt: DateTime!
+}
+
+type RetentionBatchResultGql {
+  scanned: Int!
+  noticesSent: Int!
+  deleted: Int!
+  failed: Int!
+}
+
+type ProjectStatusTransitionGql {
+  transitionId: Int!
+  projectId: Int!
+  fromStatus: ProjectStatus!
+  toStatus: ProjectStatus!
+  justification: String
+  actorName: String!
+  createdAt: DateTime!
+}
+
+type ProjectTransitionResultGql {
+  projectId: Int!
+  previousStatus: ProjectStatus!
+  newStatus: ProjectStatus!
+  transitionId: Int!
+  changedAt: DateTime!
+}
+
+type ProjectSlaScanResultGql {
+  scanned: Int!
+  notified: Int!
+}
+
+type MilestoneGql {
+  milestoneId: ID!
+  projectId: ID!
+  name: String!
+  assigneeId: ID!
+  assigneeName: String!
+  dueDate: DateTime!
+  status: MilestoneStatus!
+  lastProgressAt: DateTime!
+}
+
+enum MilestoneStatus {
+  Pending
+  Completed
+  Delayed
+}
+
+type DateRangeGql {
+  from: DateTime!
+  to: DateTime!
+}
+
+type StatusCountGql {
+  status: ProjectStatus!
+  count: Int!
+}
+
+type BudgetMetricsGql {
+  spent: Float
+  expenseCount: Int
+  budgetEnabledProjects: Int!
+}
+
+type ProductivityMetricsGql {
+  milestonesTotal: Int!
+  milestonesCompleted: Int!
+  milestonesDelayed: Int!
+  completionRate: Float!
+  researchProducts: Int!
+  activeResearchers: Int!
+  productsPerActiveProject: Float!
+}
+
+type DecisionMetricsGql {
+  total: Int!
+  approved: Int!
+  rejected: Int!
+  revisionRequested: Int!
+  approvalRate: Float!
+}
+
+type DashboardMetricsGql {
+  totalProjects: Int!
+  statusCounts: [StatusCountGql!]!
+  activeProjects: Int!
+  completedProjects: Int!
+  delayedProjects: Int!
+  budget: BudgetMetricsGql!
+  productivity: ProductivityMetricsGql!
+  decisions: DecisionMetricsGql!
+}
+
+type CallOptionGql {
+  callId: ID!
+  title: String!
+}
+
+type DashboardProjectGql {
+  projectId: ID!
+  title: String!
+  status: ProjectStatus!
+  piName: String
+  callTitle: String
+  startDate: DateTime!
+  endDate: DateTime!
+  currentMilestone: String
+  currentMilestoneDueDate: DateTime
+  slaStatus: SlaStatus!
+  daysLate: Int
+}
+
+enum SlaStatus {
+  on_track
+  at_risk
+  upcoming
+  no_milestones
+}
+
+type CoordinatorDashboardGql {
+  metrics: DashboardMetricsGql!
+  projects: [DashboardProjectGql!]!
+  callOptions: [CallOptionGql!]!
+  totalFilteredProjects: Int!
+  page: Int!
+  pageSize: Int!
+  totalPages: Int!
+  range: DateRangeGql!
+  generatedAt: DateTime!
+  cacheExpiresAt: DateTime!
+  fromCache: Boolean!
+  computationMs: Float!
+}
+
+type StatisticalReportGql {
+  metrics: DashboardMetricsGql!
+  range: DateRangeGql!
+  generatedAt: DateTime!
+  cacheExpiresAt: DateTime!
+  fromCache: Boolean!
+  computationMs: Float!
+}
+
+type SearchResultGql {
+  type: SearchType!
+  id: ID!
+  title: String!
+  subtitle: String
+  link: String
+  rank: Float!
+}
+
+enum SearchType {
+  PROJECT
+  CALL
+  USER
+}
+
+type SearchPageGql {
+  items: [SearchResultGql!]!
+  total: Int!
+  page: Int!
+  pageSize: Int!
+  pageInfo: PageInfoGql!
+}
+
+type TeamMemberGql {
+  userId: ID!
+  name: String!
+  email: String!
+  projectRole: ProjectRole!
+}
+
+enum ProjectRole {
+  Principal_Investigator
+  Co_Investigator
+  Assistant
+}
+
+type TeamInvitationGql {
+  invitationId: ID!
+  email: String!
+  projectRole: ProjectRole!
+  status: InvitationStatus!
+  expiresAt: DateTime!
+  createdAt: DateTime!
+  acceptedAt: DateTime
+}
+
+enum InvitationStatus {
+  Pending
+  Accepted
+  Revoked
+  Expired
+}
+
+type InvitationAcceptanceGql {
+  projectId: Int!
+  projectTitle: String!
+}
+
+type Query {
+  myProjects(page: Int, pageSize: Int, sortBy: String, sortDir: SortDirection): [ProjectGql!]!
+  project(projectId: Int!): ProjectGql!
+  activeProjectCount: Int!
+  projectStatusHistory(projectId: Int!): [ProjectStatusTransitionGql!]!
+  calls(status: CallStatus, page: Int, pageSize: Int, sortBy: String, sortDir: SortDirection): [CallGql!]!
+  openCalls(page: Int, pageSize: Int, sortBy: String, sortDir: SortDirection): [CallGql!]!
+  call(callId: Int!): CallGql
+  proposalsPendingReview: [ProposalSummaryGql!]!
+  proposalEvaluationContext(projectId: Int!): ProposalContextGql!
+  decisionReportStatus(evaluationId: Int!): DecisionReportGql!
+  pendingConflictReviews: [ConflictGql!]!
+  projectDocuments(projectId: Int!, page: Int, pageSize: Int, sortBy: String, sortDir: SortDirection): [ProjectDocumentGql!]!
+  projectMilestones(projectId: Int!, page: Int, pageSize: Int, sortBy: String, sortDir: SortDirection): [MilestoneGql!]!
+  coordinatorDashboard(filters: ReportFiltersInput): CoordinatorDashboardGql!
+  statisticalReport(filters: ReportFiltersInput): StatisticalReportGql!
+  archivedProjects(page: Int = 1, pageSize: Int = 20): ArchivedProjectPageGql!
+  archiveAlerts(onlyUnresolved: Boolean = true): [ArchiveAlertGql!]!
+  myNotifications(unreadOnly: Boolean = false, page: Int = 1, pageSize: Int = 20): NotificationPageGql!
+  unreadNotificationCount: Int!
+  auditLog(filters: AuditLogFiltersInput, page: Int = 1, pageSize: Int = 20, sortBy: String, sortDir: SortDirection): AuditLogPageGql!
+  users(filters: UserFiltersInput, page: Int! = 1, pageSize: Int! = 20, sortBy: String, sortDir: SortDirection): AdminUserPageGql!
+  projectProducts(projectId: Int!, page: Int, pageSize: Int, sortBy: String, sortDir: SortDirection): [ResearchProductGql!]!
+  proposalVersions(projectId: Int!): [ProposalVersionGql!]!
+  proposalVersionState(projectId: Int!): ProposalVersionStateGql!
+  search(query: String!, types: [SearchType!], page: Int = 1, pageSize: Int = 20): SearchPageGql!
+  teamMembers(projectId: Int!): [TeamMemberGql!]!
+  teamInvitations(projectId: Int!): [TeamInvitationGql!]!
+}
+
+enum SortDirection {
+  ASC
+  DESC
+}
+
+input ReportFiltersInput {
+  year: Int
+  from: DateTime
+  to: DateTime
+  statuses: [ProjectStatus!]
+  callId: Int
+  search: String
+  page: Int
+  pageSize: Int
+}
+
+input AuditLogFiltersInput {
+  actorId: String
+  action: String
+  targetId: String
+  from: DateTime
+  to: DateTime
+}
+
+input UserFiltersInput {
+  role: Role
+  search: String
+  emailVerified: Boolean
+  lockedOnly: Boolean
+}
+
+type Mutation {
+  registerProject(input: RegisterProjectInput!): ProjectGql!
+  updateProjectSettings(projectId: Int!, input: UpdateProjectSettingsInput!): ProjectGql!
+  transitionProjectStatus(projectId: Int!, toStatus: ProjectStatus!, justification: String): ProjectTransitionResultGql!
+  runProjectSlaScan: ProjectSlaScanResultGql!
+  certifyProjectAnonymization(projectId: Int!): AnonymizationCertificationGql!
+  runRetentionScan: RetentionBatchResultGql!
+  createCall(input: CreateCallInput!): CallGql!
+  publishCall(callId: Int!): CallGql!
+  closeCall(callId: Int!): CallGql!
+  closeExpiredCalls: Int!
+  submitProjectDecision(input: SubmitDecisionInput!): DecisionResultGql!
+  resolveConflictReview(input: ResolveConflictInput!): ConflictGql!
+  setDocumentVisibility(projectId: Int!, documentId: Int!, visibility: DocumentVisibility!): ProjectDocumentGql!
+  reviewProjectDocument(projectId: Int!, documentId: Int!, decision: DocumentReviewStatus!, notes: String): ProjectDocumentGql!
+  createMilestone(input: CreateMilestoneInput!, sourceIp: String): MilestoneGql!
+  updateMilestone(milestoneId: Int!, input: UpdateMilestoneInput!, sourceIp: String): MilestoneGql!
+  updateMilestoneProgress(milestoneId: Int!, status: MilestoneStatus!, sourceIp: String): MilestoneGql!
+  assignMilestone(milestoneId: Int!, assigneeId: String!, sourceIp: String): MilestoneGql!
+  deleteMilestone(milestoneId: Int!, sourceIp: String): Boolean!
+  confirmMilestone(milestoneId: Int!): MilestoneGql!
+  archiveProject(projectId: Int!): ArchiveOutcomeGql!
+  archiveClosedProjects: ArchiveBatchResultGql!
+  markNotificationRead(notificationId: Int!): Boolean!
+  markAllNotificationsRead: Int!
+  updateUserRole(userId: ID!, role: Role!): AdminUserGql!
+  registerResearchOutput(input: RegisterResearchOutputInput!): ResearchProductGql!
+  inviteTeamMember(projectId: Int!, input: InviteTeamMemberInput!): TeamInvitationGql!
+  acceptInvitation(token: String!): InvitationAcceptanceGql!
+  revokeInvitation(invitationId: Int!): TeamInvitationGql!
+  updateTeamMemberRole(projectId: Int!, memberUserId: ID!, projectRole: ProjectRole!): TeamMemberGql!
+  askAssistant(input: AssistantQueryInput!): AssistantAnswerGql!
+}
+
+input RegisterProjectInput {
+  title: String!
+  objectives: String!
+  startDate: DateTime!
+  endDate: DateTime!
+  callId: Int
+  researchInvolvesHumans: Boolean
+  researchInvolvesAnimals: Boolean
+  usesSensitiveData: Boolean
+  isConfidential: Boolean
+}
+
+input UpdateProjectSettingsInput {
+  isConfidential: Boolean
+  researchInvolvesHumans: Boolean
+  researchInvolvesAnimals: Boolean
+  usesSensitiveData: Boolean
+}
+
+input CreateCallInput {
+  title: String!
+  description: String!
+  deadline: DateTime!
+  applicationCap: Int!
+}
+
+input SubmitDecisionInput {
+  projectId: Int!
+  decision: EvaluationDecision!
+  justification: String!
+}
+
+input ResolveConflictInput {
+  conflictId: Int!
+  resolution: ConflictStatus!
+  note: String!
+}
+
+input CreateMilestoneInput {
+  projectId: Int!
+  name: String!
+  assigneeId: ID!
+  dueDate: String!
+}
+
+input UpdateMilestoneInput {
+  name: String
+  dueDate: String
+}
+
+input RegisterResearchOutputInput {
+  projectId: Int!
+  productType: ProductType!
+  urlDoi: String!
+  title: String
+  authors: [ID!]!
+}
+
+input InviteTeamMemberInput {
+  email: String!
+  projectRole: ProjectRole!
+  affidavitSigned: Boolean!
+}
+
+input AssistantQueryInput {
+  question: String!
+  conversationId: String
+  history: [AssistantHistoryMessageInput!]
+  topK: Int
+}
+
+input AssistantHistoryMessageInput {
+  role: String!
+  content: String!
+}

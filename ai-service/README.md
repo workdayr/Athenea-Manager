@@ -146,7 +146,7 @@ Indexar un PDF de proyecto manualmente:
 $token = '<AI_SERVICE_TOKEN>'
 curl.exe -X POST http://127.0.0.1:8010/v1/index `
   -H "Content-Type: application/json" -H "X-AI-Token: $token" `
-  -d '{\"sourceType\":\"project_document\",\"sourceId\":\"123\",\"projectId\":1,\"title\":\"Evidencia\",\"documentType\":\"Evidencia\",\"visibility\":\"team\",\"contentUrl\":\"http://localhost:3001/internal/ai/documents/project_document/123/content\"}'
+  -d '{\"sourceType\":\"project_document\",\"sourceId\":\"123\",\"projectId\":1,\"title\":\"Evidencia\",\"documentType\":\"Evidencia\",\"visibility\":\"team\",\"contentUrl\":\"http://localhost:3001/v1/internal/ai/documents/project_document/123/content\"}'
 ```
 
 ## 5. Arranque nativo (alternativa)
@@ -205,6 +205,10 @@ No abras `11434` (Ollama) ni `8010` al exterior.
 | POST | `/v1/query` | `X-AI-Token` | Pregunta RAG con `scope` |
 | POST | `/v1/index` | `X-AI-Token` | Indexa/reindexa una fuente (institucional o proyecto) |
 | DELETE | `/v1/index/{sourceType}/{sourceId}` | `X-AI-Token` | Elimina los fragmentos de una fuente |
+
+El contrato OpenAPI se publica en `/v1/openapi.json` (sin UI) y se versiona
+en `docs/api/ai-service.openapi.json`. Los errores siguen el contrato común
+`{ code, message, field, requestId }` descrito en `docs/api/README.md`.
 
 `POST /v1/query`:
 

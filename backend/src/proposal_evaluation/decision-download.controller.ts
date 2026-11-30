@@ -10,7 +10,14 @@ import {
 } from '@nestjs/common';
 import { GraphQLError } from 'graphql';
 import type { Response } from 'express';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiProduces,
+  ApiTags,
+} from '@nestjs/swagger';
 import { createReadStream, statSync } from 'node:fs';
+import { ApiError } from '../common/errors/api-error.js';
 import {
   DocumentsServiceError,
   openDocumentFile,
@@ -30,9 +37,13 @@ import { getDecisionReportForDownload } from './decision-report.service.js';
  * F3: el PDF se sirve desde documents-service. Los dictámenes legacy que
  * todavía tengan `file_path` se leen del volumen del backend.
  */
+@ApiTags('Evaluaciones')
+@ApiBearerAuth()
 @Controller('decisions')
 export class DecisionDownloadController {
   @Get(':evaluationId/report')
+  @ApiOperation({ summary: 'Descarga el dictamen PDF de una evaluación' })
+  @ApiProduces('application/pdf')
   @UseGuards(SessionGuard)
   async download(
     @Param('evaluationId', ParseIntPipe) evaluationId: number,
@@ -82,13 +93,16 @@ export class DecisionDownloadController {
         throw new HttpException(error.message, status);
       }
       if (error instanceof DocumentsServiceError) {
-        throw new HttpException(
+        throw new ApiError(
+          error.code,
           error.code === 'DOCS_NOT_FOUND'
             ? 'El archivo del dictamen no está disponible.'
             : 'El almacenamiento de documentos no está disponible en este momento.',
           error.code === 'DOCS_NOT_FOUND'
             ? HttpStatus.NOT_FOUND
-            : HttpStatus.SERVICE_UNAVAILABLE,
+            : error.code === 'DOCS_TIMEOUT'
+              ? HttpStatus.GATEWAY_TIMEOUT
+              : HttpStatus.SERVICE_UNAVAILABLE,
         );
       }
       throw error;

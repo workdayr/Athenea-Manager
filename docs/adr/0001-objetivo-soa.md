@@ -144,6 +144,24 @@ Comandos ejecutados en `fix/soa` antes de tocar arquitectura:
 - Compose añade `documents` (sin puertos publicados) y CI construye su
   imagen y ejecuta `ruff`/`pytest`.
 
+## Avance de F4 (2026-11-29)
+
+- **Contratos versionados** en `docs/api/`: SDL de GraphQL
+  (`backend.graphql`), OpenAPI del REST del backend y OpenAPI de
+  `ai-service` y `documents-service`. CI los regenera y falla si hay deriva
+  (`job contracts`).
+- **Versionado HTTP**: todo el REST del backend vive bajo `/v1`; el BFF de
+  Next reescribe `/api/*` a `/v1/*`. `health` y `graphql` quedan en rutas
+  fijas. Los microservicios ya exponían `/v1`.
+- **Contrato de error común** en los tres servicios:
+  `{ code, message, field, requestId }`, con `X-Request-Id` propagado o
+  generado. El backend añade `ApiExceptionFilter`, `ApiError` y middleware de
+  request id; los servicios FastAPI usan handlers equivalentes. GraphQL
+  conserva `extensions.code`.
+- OpenAPI del backend en `/v1/openapi.json` (UI solo fuera de producción);
+  los microservicios publican su JSON en `/v1/openapi.json` sin UI.
+- Detalle en `docs/api/README.md`.
+
 ## Criterios de aceptación globales
 
 1. `rg 'FROM "Document"|FROM "ProjectDocument"' ai-service` no devuelve nada.

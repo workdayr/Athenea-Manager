@@ -44,27 +44,27 @@ const nextConfig: NextConfig = {
       },
       {
         source: "/api/projects/:path*",
-        destination: `${backendURL}/projects/:path*`,
+        destination: `${backendURL}/v1/projects/:path*`,
       },
       // US 5.2: Subida de evidencia de tareas (Milestones)
       {
         source: "/api/milestones/:path*",
-        destination: `${backendURL}/milestones/:path*`,
+        destination: `${backendURL}/v1/milestones/:path*`,
       },
       // F1-05: Descarga protegida y streaming de documentos (RNF-005)
       {
         source: "/api/documents/:path*",
-        destination: `${backendURL}/documents/:path*`,
+        destination: `${backendURL}/v1/documents/:path*`,
       },
       // F1-10: Descarga del dictamen PDF (RF-019)
       {
         source: "/api/decisions/:path*",
-        destination: `${backendURL}/decisions/:path*`,
+        destination: `${backendURL}/v1/decisions/:path*`,
       },
       // F2-05: Exportacion de reportes CSV/PDF (RF-008)
       {
         source: "/api/reports/:path*",
-        destination: `${backendURL}/reports/:path*`,
+        destination: `${backendURL}/v1/reports/:path*`,
       },
     ];
   },
