@@ -1,6 +1,5 @@
 import {
   Controller,
-  HttpException,
   Param,
   ParseIntPipe,
   Post,
@@ -10,7 +9,15 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
+import { ApiError } from '../common/errors/api-error.js';
 import { MAX_FILE_BYTES } from '../projects/projects.constants.js';
 import { ProjectReadOnlyError } from '../projects/project-write-guard.js';
 import type { AuthenticatedUser } from '../projects/session.guard.js';
@@ -27,10 +34,23 @@ import {
  * `POST /projects/:id/evidence` con `file` (PDF/PNG/JPG/XLSX).
  * Cualquier miembro del equipo puede subir (no solo el PI).
  */
+@ApiTags('Documentos')
+@ApiBearerAuth()
 @Controller('projects')
 @UseGuards(SessionGuard)
 export class DocumentUploadController {
   @Post(':id/evidence')
+  @ApiOperation({ summary: 'Sube evidencia de trabajo de un proyecto' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
@@ -67,7 +87,7 @@ export class DocumentUploadController {
         error instanceof DocumentUploadError ||
         error instanceof ProjectReadOnlyError
       ) {
-        throw new HttpException(error.message, error.httpStatus);
+        throw ApiError.fromDomain(error) ?? error;
       }
       throw error;
     }

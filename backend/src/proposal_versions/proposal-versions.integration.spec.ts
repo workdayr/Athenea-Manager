@@ -1,10 +1,17 @@
 import 'dotenv/config';
-import { rm } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../document_upload/antivirus.service.js', () => ({
-  antivirus: { scan: vi.fn().mockResolvedValue('ok') },
+vi.mock('../documents_client/documents.client.js', () => ({
+  uploadDocumentFile: vi.fn().mockImplementation(async (input: any) => ({
+    fileId: randomUUID(),
+    originalName: input.originalname,
+    contentType: input.contentType,
+    sizeBytes: input.size,
+    sha256: 'test',
+  })),
+  deleteDocumentFile: vi.fn().mockResolvedValue(undefined),
+  DocumentsServiceError: class extends Error {},
 }));
 
 // El aviso al comite se cubre en las pruebas unitarias; aqui evitamos
@@ -157,15 +164,6 @@ function uploadData(projectId: number) {
 afterAll(async () => {
   if (!dbReady) {
     return;
-  }
-
-  for (const projectId of createdProjectIds) {
-    const dir = join(
-      resolve(process.env['UPLOAD_DIR'] ?? join(process.cwd(), 'uploads')),
-      'projects',
-      String(projectId),
-    );
-    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 
   await prisma.projectDocument.deleteMany({

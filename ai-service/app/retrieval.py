@@ -85,10 +85,9 @@ async def retrieve(
         "limit": top_k,
     }
 
-    async with pool.connection() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(RETRIEVAL_SQL, params)
-            rows = await cur.fetchall()
+    async with pool.connection() as conn, conn.cursor() as cur:
+        await cur.execute(RETRIEVAL_SQL, params)
+        rows = await cur.fetchall()
 
     chunks: list[RetrievedChunk] = []
     for row in rows:

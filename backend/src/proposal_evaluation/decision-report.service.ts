@@ -1,13 +1,14 @@
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { access, readFile } from 'node:fs/promises';
 import { GraphQLError } from 'graphql';
 import PDFDocument from 'pdfkit';
 import { prisma } from '../db/prisma.js';
+import {
+  uploadDocumentFile,
+} from '../documents_client/documents.client.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { AuthenticatedUser } from '../projects/session.guard.js';
 import {
   DECISION_REPORT_BATCH_SIZE,
-  DECISION_REPORT_DIR_NAME,
   DECISION_REPORT_ERROR_CODES,
   DECISION_REPORT_LABELS,
   resolveDecisionReportMaxAttempts,
@@ -30,6 +31,7 @@ export interface DecisionReportRow {
   report_id: number;
   evaluation_id: number;
   status: string;
+  file_id: string | null;
   file_path: string | null;
   error: string | null;
   attempts: number;
@@ -58,17 +60,6 @@ interface EvaluationForReport {
 
 function fail(code: string, message: string, field?: string): never {
   throw new GraphQLError(message, { extensions: { code, field } });
-}
-
-export function decisionReportDir(
-  env: NodeJS.ProcessEnv = process.env,
-): string {
-  const uploadDir = resolve(env['UPLOAD_DIR'] ?? join(process.cwd(), 'uploads'));
-  return join(uploadDir, DECISION_REPORT_DIR_NAME);
-}
-
-export function decisionReportPath(reportId: number): string {
-  return join(decisionReportDir(), `report-${reportId}.pdf`);
 }
 
 /** Crea el registro `Pending` dentro de la misma transaccion de la decision. */
@@ -145,7 +136,7 @@ export async function decisionReportStatus(
 export async function getDecisionReportForDownload(
   viewer: AuthenticatedUser,
   evaluationId: number,
-): Promise<{ path: string; fileName: string }> {
+): Promise<{ fileId: string | null; path: string | null; fileName: string }> {
   const evaluation = await loadEvaluationForReport(evaluationId);
   if (!evaluation) {
     fail(DECISION_REPORT_ERROR_CODES.NOT_FOUND, 'La evaluacion no existe.');
@@ -156,22 +147,27 @@ export async function getDecisionReportForDownload(
     where: { evaluation_id: evaluationId },
   })) as unknown as DecisionReportRow | null;
 
-  if (!report || report.status !== 'Ready' || !report.file_path) {
+  if (!report || report.status !== 'Ready' || (!report.file_id && !report.file_path)) {
     fail(
       DECISION_REPORT_ERROR_CODES.NOT_READY,
       'El dictamen se esta generando. Intenta de nuevo en unos segundos.',
     );
   }
-  try {
-    await access(report.file_path);
-  } catch {
-    fail(
-      DECISION_REPORT_ERROR_CODES.NOT_READY,
-      'El archivo del dictamen no esta disponible. Se regenerara en breve.',
-    );
+
+  // Compatibilidad: los dictámenes anteriores a F3 viven en el volumen local.
+  if (!report.file_id && report.file_path) {
+    try {
+      await access(report.file_path);
+    } catch {
+      fail(
+        DECISION_REPORT_ERROR_CODES.NOT_READY,
+        'El archivo del dictamen no esta disponible. Se regenerara en breve.',
+      );
+    }
   }
 
   return {
+    fileId: report.file_id,
     path: report.file_path,
     fileName: decisionReportFileName(report.report_id, evaluation.project_id),
   };
@@ -226,15 +222,19 @@ export async function generateDecisionReport(
       createdAt: evaluation.created_at,
     });
 
-    await mkdir(decisionReportDir(), { recursive: true });
-    const filePath = decisionReportPath(reportId);
-    await writeFile(filePath, pdf);
+    const stored = await uploadDocumentFile({
+      buffer: pdf,
+      originalname: decisionReportFileName(reportId, evaluation.project_id),
+      size: pdf.length,
+      contentType: 'application/pdf',
+    });
 
     await prisma.decision_Report.update({
       where: { report_id: reportId },
       data: {
         status: 'Ready',
-        file_path: filePath,
+        file_id: stored.fileId,
+        file_path: null,
         ready_at: new Date(),
         error: null,
       },
@@ -390,7 +390,7 @@ export function renderDecisionReportPdf(
   });
 }
 
-/** Lee el PDF listo para el streaming REST. */
+/** Compatibilidad: lee un dictamen legacy del volumen del backend. */
 export function readDecisionReportFile(path: string): Promise<Buffer> {
   return readFile(path);
 }

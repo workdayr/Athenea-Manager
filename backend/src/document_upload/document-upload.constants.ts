@@ -25,6 +25,14 @@ export const MAGIC_TO_EXTENSION: Record<string, string> = {
   xlsx: 'xlsx',
 };
 
+/** MIME type con el que se guarda cada formato en documents-service. */
+export const MIME_TYPES: Record<string, string> = {
+  pdf: 'application/pdf',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+};
+
 /** Codigos de error de este modulo. */
 export const DOCUMENT_ERROR_CODES = {
   VALIDATION_ERROR: 'VALIDATION_ERROR',

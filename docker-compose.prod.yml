@@ -1,20 +1,28 @@
 # Override para correr en la PC de casa y publicar por Cloudflare Tunnel.
 #
+#   cp .env.example .env   # ajustar ATHENEA_DATA_DIR y puertos
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 #
-# - Los uploads salen del volumen Docker y pasan a una carpeta real de Windows.
-# - Nada escucha en la red local: todo queda en loopback y el tunel es la
-#   unica puerta de entrada.
+# - Solo Caddy publica un puerto, y lo hace en loopback: el tunel es la unica
+#   puerta de entrada. El tunel debe apuntar a http://127.0.0.1:8080.
+# - Los datos (uploads legacy y documentos nuevos) salen de los volumenes
+#   Docker y viven bajo ATHENEA_DATA_DIR (por defecto ./data).
 # - `!override` / `!reset` son necesarios porque Compose SUMA los `ports` en
 #   vez de reemplazarlos; sin eso intenta bindear el mismo puerto dos veces.
 
 services:
+  caddy:
+    restart: unless-stopped
+    # Solo el gateway, solo en loopback. Sin UI de Mailpit en produccion.
+    ports: !override
+      - "127.0.0.1:${CADDY_HTTP_PORT:-8080}:80"
+
   # En la base solo api y web tienen restart; sin esto, al reiniciar Docker
   # (o la PC) los contenedores de infraestructura se quedan apagados y el
   # stack no vuelve solo.
   clamav:
     restart: unless-stopped
-    # No se publica: el api lo alcanza por la red interna (clamav:3310).
+    # No se publica: solo lo alcanza documents-service por la red interna.
     ports: !reset []
     volumes:
       # Persistir las firmas: sin esto, cada recreacion vuelve a descargar
@@ -22,12 +30,12 @@ services:
       - clamdb:/var/lib/clamav
   postgres:
     restart: unless-stopped
+    # No se publica: solo lo alcanzan ai y documents por la red interna.
     ports: !reset []
   mailpit:
     restart: unless-stopped
-    # UI de Mailpit solo en loopback, para revisar correos capturados.
-    ports: !override
-      - "127.0.0.1:8025:8025"
+    # La UI no se publica en produccion; el SMTP queda solo en la red interna.
+    ports: !reset []
 
   api:
     env_file: !override
@@ -38,18 +46,20 @@ services:
       SMTP_HOST: smtp.hostinger.com
       SMTP_PORT: "465"
       SMTP_SECURE: "true"
-    ports: !override
-      - "127.0.0.1:3005:3001"
+    ports: !reset []
     volumes:
-      # Reemplaza el volumen nombrado `uploads` por una carpeta real de D:.
-      # UPLOAD_DIR sigue siendo /app/uploads: las rutas absolutas guardadas
-      # en projectDocument.file_url no cambian. El ai-service nativo lee la
-      # misma carpeta con AI_UPLOAD_DIR=D:/Athenea/uploads.
-      - D:/Athenea/uploads:/app/uploads
+      # F3: solo quedan aqui los archivos legacy. Los binarios nuevos viven
+      # en el volumen de documents-service.
+      - ${ATHENEA_DATA_DIR:-./data}/uploads:/app/uploads
+
+  documents:
+    restart: unless-stopped
+    volumes: !override
+      # Persistir los archivos fuera del volumen Docker, como los uploads.
+      - ${ATHENEA_DATA_DIR:-./data}/documents:/data/documents
 
   web:
-    ports: !override
-      - "127.0.0.1:3009:3000"
+    ports: !reset []
 
 volumes:
   clamdb:

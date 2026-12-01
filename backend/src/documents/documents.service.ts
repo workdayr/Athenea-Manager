@@ -1,4 +1,5 @@
 import { prisma } from '../db/prisma.js';
+import { enqueueAiIndexJob } from '../ai/ai-index.enqueue.js';
 import type { Visibility } from '../generated/prisma/client.js';
 import { PROJECT_ERROR_CODES } from '../projects/projects.constants.js';
 import { assertProjectWritable } from '../projects/project-write-guard.js';
@@ -206,6 +207,9 @@ export async function setDocumentVisibility(
     data: { visibility: visibility as Visibility },
     include: { reviewer: { select: { name: true } } },
   });
+
+  // F2-08 / SOA: la visibilidad forma parte de la autorización del RAG.
+  await enqueueAiIndexJob(prisma, 'project_document', documentId, 'UPSERT');
 
   // RF-017: toda configuracion de visibilidad queda auditada.
   await prisma.audit_Log.create({

@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DOCUMENT_ERROR_CODES } from './document-upload.constants.js';
-import { antivirus } from './antivirus.service.js';
 import {
   uploadEvidenceDocument,
   type UploadedFile,
@@ -16,14 +15,28 @@ vi.mock('../db/prisma.js', () => ({
       create: vi.fn(),
     },
     audit_Log: { create: vi.fn() },
+    ai_Index_Job: { upsert: vi.fn() },
   },
 }));
 
-vi.mock('./antivirus.service.js', () => ({
-  antivirus: { scan: vi.fn() },
-}));
+vi.mock('../documents_client/documents.client.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('../documents_client/documents.client.js')
+    >();
+  return {
+    ...actual,
+    uploadDocumentFile: vi.fn(),
+    deleteDocumentFile: vi.fn(),
+  };
+});
 
 import { prisma } from '../db/prisma.js';
+import {
+  deleteDocumentFile,
+  DocumentsServiceError,
+  uploadDocumentFile,
+} from '../documents_client/documents.client.js';
 
 const user = {
   id: 'u-team-1',
@@ -64,14 +77,22 @@ beforeEach(() => {
     project_id: 1,
     doc_type: 'evidence',
     visibility: 'Team_only',
-    file_url: '/uploads/projects/1/pdf_evidence_1.pdf',
+    file_id: '11111111-1111-4111-8111-111111111111',
+    mime_type: 'application/pdf',
     version: 1,
     file_name: 'evidencia.pdf',
     file_size: 100,
     uploaded_at: new Date(),
   });
   (prisma.audit_Log.create as any).mockResolvedValue({});
-  (antivirus.scan as any).mockResolvedValue('ok');
+  (uploadDocumentFile as any).mockResolvedValue({
+    fileId: '11111111-1111-4111-8111-111111111111',
+    originalName: 'evidencia.pdf',
+    contentType: 'application/pdf',
+    sizeBytes: 100,
+    sha256: 'abc',
+  });
+  (deleteDocumentFile as any).mockResolvedValue(undefined);
 });
 
 describe('uploadEvidenceDocument (RF-016, RNF-005)', () => {
@@ -213,7 +234,9 @@ describe('uploadEvidenceDocument (RF-016, RNF-005)', () => {
   });
 
   it('rechaza archivo infectado y no guarda nada (F-05)', async () => {
-    (antivirus.scan as any).mockResolvedValue('infected');
+    (uploadDocumentFile as any).mockRejectedValue(
+      new DocumentsServiceError('DOCS_REJECTED', 'malware', 422),
+    );
     await expect(
       uploadEvidenceDocument(user, 1, validFile, '10.0.0.1'),
     ).rejects.toMatchObject({
@@ -224,8 +247,10 @@ describe('uploadEvidenceDocument (RF-016, RNF-005)', () => {
     expect(prisma.audit_Log.create).not.toHaveBeenCalled();
   });
 
-  it('rechaza cuando el antivirus no esta disponible (503, nada guardado)', async () => {
-    (antivirus.scan as any).mockResolvedValue('unavailable');
+  it('rechaza cuando el almacenamiento/antivirus no está disponible (503)', async () => {
+    (uploadDocumentFile as any).mockRejectedValue(
+      new DocumentsServiceError('DOCS_UNAVAILABLE', 'sin servicio', 503),
+    );
     await expect(
       uploadEvidenceDocument(user, 1, validFile, '10.0.0.1'),
     ).rejects.toMatchObject({
@@ -274,5 +299,28 @@ describe('uploadEvidenceDocument (RF-016, RNF-005)', () => {
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(prisma.projectDocument.create).toHaveBeenCalled();
     expect(prisma.audit_Log.create).toHaveBeenCalled();
+  });
+
+  it('guarda la referencia file_id en vez de una ruta local', async () => {
+    await uploadEvidenceDocument(user, 1, validFile, '10.0.0.5');
+    expect(uploadDocumentFile).toHaveBeenCalledWith(
+      expect.objectContaining({ contentType: 'application/pdf' }),
+    );
+    expect(prisma.projectDocument.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        file_id: '11111111-1111-4111-8111-111111111111',
+        mime_type: 'application/pdf',
+      }),
+    });
+  });
+
+  it('elimina el archivo remoto si la transaccion falla', async () => {
+    (prisma.$transaction as any).mockRejectedValue(new Error('database down'));
+    await expect(
+      uploadEvidenceDocument(user, 1, validFile, '10.0.0.6'),
+    ).rejects.toThrow('database down');
+    expect(deleteDocumentFile).toHaveBeenCalledWith(
+      '11111111-1111-4111-8111-111111111111',
+    );
   });
 });

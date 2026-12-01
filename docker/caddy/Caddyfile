@@ -1,0 +1,63 @@
+# F5 / SOA: punto de entrada unico del stack.
+#
+#   Navegador -> Caddy -> web (Next.js) -> api -> {documents, ai, ollama}
+#
+# Caddy escucha HTTP en el puerto 80 del contenedor. En desarrollo Compose
+# publica 8080; en produccion solo queda en loopback para Cloudflare Tunnel,
+# que termina el TLS. `ai`, `documents`, `ollama` y `postgres` nunca se
+# publican: solo los alcanza `api` por la red interna de Compose.
+#
+# El BFF de Next resuelve `/api/*` hacia `api:3001` (ver frontend/next.config.ts),
+# asi que aqui basta con enviar todo a `web:3000`.
+
+:80 {
+	encode zstd gzip
+
+	# ID de correlacion: si el cliente no manda uno, Caddy genera un UUID y
+	# lo envia al upstream. El backend lo conserva (requestIdMiddleware) y lo
+	# devuelve en `X-Request-Id`; asi logs y errores comparten el mismo ID.
+	map {header.X-Request-Id} {request_id} {
+		"" {http.request.uuid}
+		default {header.X-Request-Id}
+	}
+
+	log {
+		output stdout
+		format console
+	}
+
+	header {
+		X-Request-Id "{request_id}"
+		-Server
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	# Liveness propio del gateway (healthcheck de Compose).
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	# Todo lo demas es la aplicacion. Los timeouts superan el de `askAssistant`
+	# (~90 s en el backend) y el proxyTimeout de Next (120 s), para que un RAG
+	# lento devuelva el error GraphQL y no un corte de red.
+	handle {
+		reverse_proxy web:3000 {
+			header_up X-Request-Id {request_id}
+
+			transport http {
+				dial_timeout 10s
+				response_header_timeout 125s
+				read_timeout 125s
+				write_timeout 125s
+			}
+		}
+	}
+}
+
+# UI de Mailpit (solo desarrollo). Se publica a traves de Caddy para que
+# ningun otro contenedor tenga puertos abiertos. En produccion el override
+# deja de publicar este puerto y la UI queda solo dentro de la red interna.
+:8025 {
+	reverse_proxy mailpit:8025
+}

@@ -1,6 +1,41 @@
 import 'dotenv/config';
-import { readFile, unlink } from 'node:fs/promises';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+
+const docsStore = vi.hoisted(() => new Map<string, Buffer>());
+
+vi.mock('../documents_client/documents.client.js', async () => {
+  const { randomUUID } = await import('node:crypto');
+  const { Readable } = await import('node:stream');
+  return {
+    uploadDocumentFile: vi.fn().mockImplementation(async (input: any) => {
+      const fileId = randomUUID();
+      docsStore.set(fileId, input.buffer);
+      return {
+        fileId,
+        originalName: input.originalname,
+        contentType: input.contentType,
+        sizeBytes: input.size,
+        sha256: 'test',
+      };
+    }),
+    openDocumentFile: vi.fn().mockImplementation(async (fileId: string) => {
+      const buffer = docsStore.get(fileId);
+      if (!buffer) {
+        throw new Error('archivo no encontrado');
+      }
+      return {
+        stream: Readable.from(buffer),
+        contentType: 'application/pdf',
+        contentLength: buffer.length,
+      };
+    }),
+    deleteDocumentFile: vi.fn().mockImplementation(async (fileId: string) => {
+      docsStore.delete(fileId);
+    }),
+    DocumentsServiceError: class extends Error {},
+  };
+});
+
 import { prisma } from '../db/prisma.js';
 import type { AuthenticatedUser } from '../projects/session.guard.js';
 import {
@@ -36,7 +71,6 @@ const createdUserIds: string[] = [];
 const createdEmails: string[] = [];
 const createdProjectIds: number[] = [];
 const createdEvaluationIds: number[] = [];
-const generatedFiles: string[] = [];
 
 async function createUser(input: {
   id: string;
@@ -91,9 +125,6 @@ async function createProposedProject(
 afterAll(async () => {
   if (!dbReady) {
     return;
-  }
-  for (const file of generatedFiles) {
-    await unlink(file).catch(() => undefined);
   }
   await prisma.decision_Report.deleteMany({
     where: { evaluation_id: { in: createdEvaluationIds } },
@@ -181,23 +212,22 @@ describe.skipIf(!dbReady)('Dictamen PDF (integración, F1-10)', () => {
 
     const ready = await decisionReportStatus(pi, decision.evaluation_id);
     expect(ready.status).toBe('Ready');
-    expect(ready.file_path).toBeTruthy();
-    generatedFiles.push(ready.file_path as string);
+    expect(ready.file_id).toBeTruthy();
 
-    const pdf = await readFile(ready.file_path as string);
+    const pdf = docsStore.get(ready.file_id as string);
     expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
 
     const download = await getDecisionReportForDownload(
       pi,
       decision.evaluation_id,
     );
-    expect(download.path).toBe(ready.file_path);
+    expect(download.fileId).toBe(ready.file_id);
     expect(download.fileName).toContain(`dictamen-${projectId}-`);
 
     // El comité también puede consultar el dictamen.
     await expect(
       getDecisionReportForDownload(reviewer, decision.evaluation_id),
-    ).resolves.toMatchObject({ path: ready.file_path });
+    ).resolves.toMatchObject({ fileId: ready.file_id });
   });
 
   it('oculta el dictamen a usuarios ajenos al proyecto', async () => {

@@ -1,0 +1,239 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - develop
+      - "fix/**"
+      - "feature/**"
+  pull_request:
+    branches:
+      - develop
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (NestJS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Prisma necesita una URL válida para `generate`; no se conecta.
+      DATABASE_URL: postgresql://placeholder:placeholder@localhost:5432/placeholder
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: backend/pnpm-lock.yaml
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Generar cliente Prisma
+        run: pnpm exec prisma generate
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Pruebas unitarias
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+  frontend:
+    name: Frontend (Next.js)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Build
+        run: pnpm build
+
+  ai-service:
+    name: AI Service (FastAPI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ai-service
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: ai-service/uv.lock
+
+      - name: Instalar dependencias
+        run: uv sync --frozen
+
+      - name: Lint (ruff)
+        run: uv run ruff check .
+
+      - name: Pruebas unitarias
+        run: uv run pytest -q
+
+  documents-service:
+    name: Documents Service (FastAPI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: documents-service
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: documents-service/uv.lock
+
+      - name: Instalar dependencias
+        run: uv sync --frozen
+
+      - name: Lint (ruff)
+        run: uv run ruff check .
+
+      - name: Pruebas unitarias
+        run: uv run pytest -q
+
+  contracts:
+    name: Contratos (OpenAPI/SDL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: postgresql://placeholder:placeholder@localhost:5432/placeholder
+      # `pnpm install` omite devDependencies si NODE_ENV=production; el job
+      # necesita prisma y nest CLI para generar el cliente y exportar. El
+      # modo produccion se aplica solo en el paso de exportacion.
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: backend/pnpm-lock.yaml
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            ai-service/uv.lock
+            documents-service/uv.lock
+
+      - name: Instalar backend
+        working-directory: backend
+        run: pnpm install --frozen-lockfile
+
+      - name: Generar cliente Prisma
+        working-directory: backend
+        run: pnpm exec prisma generate
+
+      - name: Instalar ai-service
+        working-directory: ai-service
+        run: uv sync --frozen
+
+      - name: Instalar documents-service
+        working-directory: documents-service
+        run: uv sync --frozen
+
+      - name: Exportar contratos
+        env:
+          NODE_ENV: production
+        run: |
+          (cd backend && pnpm contracts:export)
+          (cd ai-service && uv run python -m scripts.export_openapi)
+          (cd documents-service && uv run python -m scripts.export_openapi)
+
+      - name: Verificar contratos versionados
+        run: |
+          if [ -n "$(git status --porcelain docs/api)" ]; then
+            git --no-pager diff -- docs/api
+            echo "Los contratos cambiaron. Ejecuta los exportadores y commitea docs/api."
+            exit 1
+          fi
+
+  compose:
+    name: Docker Compose (validación)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # Compose exige que existan los `env_file` referenciados. En CI no hay
+      # secretos, así que se crean vacíos solo para validar la sintaxis.
+      - name: Crear env files vacíos
+        run: touch backend/.env backend/.env.prod frontend/.env ai-service/.env documents-service/.env
+
+      - name: Validar compose base
+        run: docker compose -f docker-compose.yml config -q
+
+      - name: Validar compose producción
+        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q
+
+      # F5: valida el Caddyfile y de paso descarga la imagen del gateway.
+      - name: Validar Caddyfile
+        run: docker run --rm -v "$PWD/docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+  docker-build:
+    name: Docker build (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - backend
+          - frontend
+          - ai-service
+          - documents-service
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build imagen
+        run: docker build -t athenea-${{ matrix.service }}:ci ./${{ matrix.service }}

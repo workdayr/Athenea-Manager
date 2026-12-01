@@ -1,0 +1,394 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/v1/projects/{id}/documents": {
+      "post": {
+        "operationId": "DocumentsController_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "docType"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "docType": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sube un documento obligatorio del proyecto (PDF)",
+        "tags": [
+          "Documentos"
+        ]
+      }
+    },
+    "/v1/decisions/{evaluationId}/report": {
+      "get": {
+        "operationId": "DecisionDownloadController_download",
+        "parameters": [
+          {
+            "name": "evaluationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Descarga el dictamen PDF de una evaluación",
+        "tags": [
+          "Evaluaciones"
+        ]
+      }
+    },
+    "/v1/projects/{id}/evidence": {
+      "post": {
+        "operationId": "DocumentUploadController_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sube evidencia de trabajo de un proyecto",
+        "tags": [
+          "Documentos"
+        ]
+      }
+    },
+    "/v1/documents/{id}/download": {
+      "get": {
+        "operationId": "DocumentsDownloadController_getDownloadUrl",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Solicita una URL firmada de descarga",
+        "tags": [
+          "Documentos"
+        ]
+      }
+    },
+    "/v1/documents/{id}/file": {
+      "get": {
+        "operationId": "DocumentsDownloadController_streamFile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "token",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Descarga el archivo con el token firmado",
+        "tags": [
+          "Documentos"
+        ]
+      }
+    },
+    "/v1/milestones/{id}/evidence": {
+      "post": {
+        "operationId": "MilestonesController_uploadEvidence",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sube la evidencia de un hito y lo completa",
+        "tags": [
+          "Hitos"
+        ]
+      }
+    },
+    "/v1/reports/coordinator/export": {
+      "get": {
+        "operationId": "ReportingExportController_exportCoordinator",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Exporta el tablero del coordinador (CSV o PDF)",
+        "tags": [
+          "Reportes"
+        ]
+      }
+    },
+    "/v1/reports/statistical/export": {
+      "get": {
+        "operationId": "ReportingExportController_exportStatistical",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Exporta el reporte estadístico (CSV o PDF)",
+        "tags": [
+          "Reportes"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "HealthController_health",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Estado del backend (sin versión, para el orquestador)",
+        "tags": [
+          "Salud"
+        ]
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "operationId": "HealthController_ready",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Readiness del backend",
+        "tags": [
+          "Salud"
+        ]
+      }
+    },
+    "/v1/projects/{id}/proposal-versions": {
+      "post": {
+        "operationId": "ProposalVersionsController_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "files"
+                ],
+                "properties": {
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    }
+                  },
+                  "comment": {
+                    "type": "string"
+                  },
+                  "docTypes": {
+                    "type": "string",
+                    "description": "JSON con el tipo de cada archivo"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sube una nueva versión corregida de la propuesta",
+        "tags": [
+          "Propuestas"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Athenea Manager API",
+    "description": "API de dominio del backend NestJS. GraphQL se publica en /graphql; este contrato cubre los endpoints REST (multipart, descargas y exportaciones).",
+    "version": "1.0.0",
+    "contact": {}
+  },
+  "tags": [],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      }
+    },
+    "schemas": {}
+  }
+}
