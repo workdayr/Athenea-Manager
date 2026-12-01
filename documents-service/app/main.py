@@ -280,3 +280,30 @@ async def delete_file(
     # Idempotente: borrar dos veces (o un id inexistente) no es un error.
     if row:
         storage.delete(row["storage_path"])
+
+
+def run() -> None:
+    import asyncio
+    import sys
+
+    import uvicorn
+
+    settings = get_settings()
+    config = uvicorn.Config(
+        "app.main:app",
+        host=settings.docs_service_host,
+        port=settings.docs_service_port,
+        log_level=settings.log_level.lower(),
+    )
+    server = uvicorn.Server(config)
+
+    if sys.platform == "win32":
+        # psycopg async no soporta ProactorEventLoop (el default de uvicorn
+        # en Windows). Se arranca uvicorn sobre un SelectorEventLoop.
+        asyncio.run(server.serve(), loop_factory=asyncio.SelectorEventLoop)
+    else:
+        server.run()
+
+
+if __name__ == "__main__":
+    run()
