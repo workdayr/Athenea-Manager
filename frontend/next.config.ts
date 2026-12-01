@@ -1,8 +1,9 @@
 import type { NextConfig } from "next";
 
 // URL del backend BetterAuth. En desarrollo local apunta al backend en
-// localhost:3001; dentro de Docker Compose el servicio `web` debe definir
-// BACKEND_URL=http://api:3001 (ver docker-compose.yml).
+// localhost:3001; dentro de Docker Compose se hornea como build arg
+// BACKEND_URL=http://api:3001 (ver docker-compose.yml y Dockerfile). El
+// navegador solo habla con Caddy, que envia todo a este servidor Next.
 const backendURL = process.env.BACKEND_URL ?? "http://localhost:3001";
 
 // En desarrollo, Next bloquea sus recursos (HMR, fuentes, chunks) cuando se

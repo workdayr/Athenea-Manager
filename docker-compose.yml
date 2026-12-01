@@ -1,35 +1,66 @@
+# Stack completo de Athenea Manager (desarrollo local).
+#
+# Punto de entrada unico: Caddy. El navegador solo habla con `caddy`;
+# `api`, `web`, `ai`, `documents`, `ollama`, `postgres` y `clamav` viven en
+# la red interna de Compose y no publican puertos.
+#
+#   Navegador -> Caddy :8080 -> web (Next.js) -> api -> {documents, ai, ollama}
+#
+# Variables de Compose: copia `.env.example` a `.env` en la raiz. Los
+# secretos de cada servicio siguen viviendo en su propio `.env`.
+
 services:
+  caddy:
+    # F5 / SOA: gateway unico. Escucha HTTP en :80; en produccion el TLS lo
+    # termina Cloudflare Tunnel. Las rutas estan en docker/caddy/Caddyfile.
+    image: caddy:2-alpine
+    ports:
+      - "${CADDY_HTTP_PORT:-8080}:80"
+      # UI de Mailpit (solo desarrollo): tambien pasa por Caddy para que
+      # ningun otro contenedor publique puertos.
+      - "127.0.0.1:${CADDY_MAILPIT_PORT:-8025}:8025"
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:80/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
   api:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    ports:
-      - "3005:3001"
-    # NOTA (2026-10-14): la BD es Neon (DATABASE_URL en backend/.env via
-    # env_file). NO definir DATABASE_URL en `environment:`: sobrescribiria
-    # al env_file y apuntaria al postgres local.
-    # El servicio `postgres` se conserva como BD local manual/respaldo;
-    # la app ya no lo usa.
+    # NOTA: `DATABASE_URL` viene de backend/.env (Neon o un Postgres propio).
+    # El servicio `postgres` de este Compose solo hospeda las bases propias
+    # de `ai` y `documents`; no es la BD del backend.
     env_file:
       - ./backend/.env
     environment:
-      # Dentro de la red de Compose, `localhost` es el propio contenedor:
-      # clamd se alcanza por el nombre del servicio.
-      # F3: el backend ya no habla con clamd; lo hace documents-service.
       # RF-014: correo saliente hacia Mailpit (captura local, sin relay).
-      SMTP_HOST: mailpit
-      SMTP_PORT: "1025"
+      # La UI se revisa en http://localhost:8025 a traves de Caddy.
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
       # F1-08: los archivos legacy (anteriores a F3) siguen en este volumen
       # para poder migrarlos y servirlos mientras se completa el traslado.
       UPLOAD_DIR: /app/uploads
-      # F2-08 / RF-018: el ai-service corre en Compose y se alcanza por su
-      # nombre de servicio (red interna, sin puertos publicados).
-      AI_SERVICE_URL: http://ai:8010
+      # F2-08 / RF-018: microservicios internos por nombre de servicio.
+      # Se pueden sobrescribir desde el `.env` de la raiz (descubrimiento
+      # por entorno); no hay valores hardcodeados en el codigo.
+      AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai:8010}
       # El ai-service descarga los PDFs del backend por la red interna.
-      AI_CONTENT_BASE_URL: http://api:3001
-      # F3: los binarios nuevos viven en documents-service. El token llega
-      # por backend/.env (DOCUMENTS_SERVICE_TOKEN).
-      DOCUMENTS_SERVICE_URL: http://documents:8020
+      AI_CONTENT_BASE_URL: ${AI_CONTENT_BASE_URL:-http://api:3001}
+      # F3: los binarios nuevos viven en documents-service.
+      DOCUMENTS_SERVICE_URL: ${DOCUMENTS_SERVICE_URL:-http://documents:8020}
     volumes:
       - uploads:/app/uploads
     depends_on:
@@ -62,16 +93,35 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    ports:
-      - "3009:3000"
+      args:
+        # Los rewrites del BFF se hornean en build time: debe ser una URL
+        # alcanzable desde el contenedor `web` (no desde el navegador).
+        BACKEND_URL: ${BACKEND_URL:-http://api:3001}
     environment:
-      # El proxy /api/auth/* de Next (rewrites) reenvia aqui. Dentro de la
-      # red de Compose el backend se alcanza por su nombre de servicio.
-      BACKEND_URL: http://api:3001
+      # El proxy /api/auth/* de Next (rewrites) reenvia aqui.
+      BACKEND_URL: ${BACKEND_URL:-http://api:3001}
+      # El server standalone de Next escucha en $HOSTNAME; Docker lo define
+      # como el id del contenedor. Forzarlo a 0.0.0.0 permite el healthcheck
+      # por loopback y el proxy de Caddy.
+      HOSTNAME: 0.0.0.0
     env_file:
       - ./frontend/.env
     depends_on:
       - api
+    healthcheck:
+      # Next responde 200 en la pagina de entrada; un 5xx indica que el
+      # servidor no arranco.
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     restart: unless-stopped
 
   ai:
@@ -84,10 +134,10 @@ services:
       - ./ai-service/.env
     environment:
       # La BD y Ollama son servicios de Compose, no del host.
-      AI_DATABASE_URL: postgresql://ai_user:ai_dev_password@postgres:5432/athenea_ai
-      OLLAMA_BASE_URL: http://ollama:11434
+      AI_DATABASE_URL: ${AI_DATABASE_URL:-postgresql://ai_user:ai_dev_password@postgres:5432/athenea_ai}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       # El contenido lo sirve el backend por la red interna.
-      AI_CONTENT_ALLOWED_ORIGINS: http://api:3001
+      AI_CONTENT_ALLOWED_ORIGINS: ${AI_CONTENT_ALLOWED_ORIGINS:-http://api:3001}
       AI_SERVICE_HOST: 0.0.0.0
       AI_SERVICE_PORT: "8010"
     depends_on:
@@ -120,10 +170,10 @@ services:
     env_file:
       - ./documents-service/.env
     environment:
-      DOCS_DATABASE_URL: postgresql://docs_user:docs_dev_password@postgres:5432/athenea_docs
-      DOCS_STORAGE_DIR: /data/documents
-      CLAMAV_HOST: clamav
-      CLAMAV_PORT: "3310"
+      DOCS_DATABASE_URL: ${DOCS_DATABASE_URL:-postgresql://docs_user:docs_dev_password@postgres:5432/athenea_docs}
+      DOCS_STORAGE_DIR: ${DOCS_STORAGE_DIR:-/data/documents}
+      CLAMAV_HOST: ${CLAMAV_HOST:-clamav}
+      CLAMAV_PORT: ${CLAMAV_PORT:-3310}
       DOCS_SERVICE_HOST: 0.0.0.0
       DOCS_SERVICE_PORT: "8020"
     volumes:
@@ -179,30 +229,35 @@ services:
   postgres:
     # Imagen con la extension pgvector preinstalada (requerida por
     # prisma/schema.prisma: datasource extensions = [vector]).
+    #
+    # F5: este Postgres es el de `athenea_ai` y `athenea_docs`. El backend
+    # usa su propia `DATABASE_URL` (Neon en produccion o un Postgres externo
+    # en desarrollo). No publica puertos.
     image: pgvector/pgvector:pg16
     environment:
-      POSTGRES_USER: research_admin
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-      POSTGRES_DB: research_platform
+      POSTGRES_USER: ${POSTGRES_USER:-research_admin}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-dev123}
+      POSTGRES_DB: ${POSTGRES_DB:-research_platform}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      # F2-08 / SOA: crea la base propia del ai-service (athenea_ai) y su rol.
+      # F2-08 / SOA: crea las bases propias `athenea_ai` y `athenea_docs`
+      # con sus roles al inicializar el volumen.
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
-    ports:
-      - "5433:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U research_admin -d research_platform"]
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-research_admin} -d ${POSTGRES_DB:-research_platform}",
+        ]
       interval: 5s
       timeout: 5s
       retries: 5
 
   clamav:
     # Escaneo antivirus ClamAV via protocolo clamd INSTREAM (puerto 3310).
-    # Usado por backend/src/document_upload/antivirus.service.ts (RF-016,
-    # F-05: fail closed si no responde).
+    # Lo usa documents-service (RF-016, F-05: fail closed si no responde).
+    # No publica puertos.
     image: clamav/clamav:latest
-    ports:
-      - "3310:3310"
     # Configuracion personalizada: StreamMaxLength 25M para permitir archivos
     # de evidencia de hasta 25 MB (sin esto clamd rechaza todo con
     # "INSTREAM size limit exceeded").
@@ -220,12 +275,9 @@ services:
 
   mailpit:
     # RF-014: SMTP local de captura para desarrollo. No entrega correos
-    # reales; la UI web (http://localhost:8025) lista los mensajes
-    # enviados por la outbox del backend.
+    # reales. La UI se publica a traves de Caddy en CADDY_MAILPIT_PORT
+    # (8025 por defecto), no directamente desde este contenedor.
     image: axllent/mailpit:latest
-    ports:
-      - "1025:1025" # SMTP
-      - "8025:8025" # UI web
     environment:
       MP_MAX_MESSAGES: "500"
       MP_SMTP_AUTH_ACCEPT_ANY: "1"
@@ -237,3 +289,5 @@ volumes:
   uploads:
   documents_data:
   ollama:
+  caddy_data:
+  caddy_config:

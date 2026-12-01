@@ -162,6 +162,42 @@ Comandos ejecutados en `fix/soa` antes de tocar arquitectura:
   los microservicios publican su JSON en `/v1/openapi.json` sin UI.
 - Detalle en `docs/api/README.md`.
 
+## Avance de F5 (2026-11-30)
+
+- **Gateway Caddy** (`caddy:2-alpine`) como único punto de entrada. Publica
+  `8080:80` en desarrollo y `127.0.0.1:8080` en producción (Cloudflare
+  Tunnel). `docker/caddy/Caddyfile` enruta `/*` → `web:3000`, expone
+  `/healthz` para el healthcheck y reenvía `X-Request-Id` (genera un UUID si
+  el cliente no manda uno) con timeouts de 125 s, por encima del proxy de
+  Next (120 s).
+- **Ningún otro contenedor publica puertos**: se quitan `api` (3005), `web`
+  (3009), `postgres` (5433) y `clamav` (3310). La UI de Mailpit se publica a
+  través de Caddy en `127.0.0.1:8025` (solo desarrollo); en producción ese
+  puerto no se publica.
+- **Descubrimiento por entorno**: `docker-compose.yml` toma de `.env`
+  (`BACKEND_URL`, `AI_SERVICE_URL`, `AI_CONTENT_BASE_URL`,
+  `AI_CONTENT_ALLOWED_ORIGINS`, `DOCUMENTS_SERVICE_URL`, `AI_DATABASE_URL`,
+  `DOCS_DATABASE_URL`, puertos de Caddy y credenciales de Postgres) con
+  defaults de desarrollo. `web` recibe `BACKEND_URL` como build arg porque
+  los `rewrites()` de Next se hornean en build.
+- **Datos persistentes**: `docker-compose.prod.yml` usa `ATHENEA_DATA_DIR`
+  (default `./data`) en lugar de rutas absolutas de Windows.
+- **Origen de Caddy en auth**: `http://localhost:8080` y
+  `http://127.0.0.1:8080` se aceptan en `trustedOrigins` de BetterAuth y en
+  CORS, para que el login funcione a través del gateway sin configurar
+  `FRONTEND_ORIGIN`.
+- **Ejemplos de entorno**: `.env.example` raíz (Compose) y
+  `frontend/.env.example`; se actualizan los de `backend`, `ai-service` y
+  `documents-service` (sin referencias a 3005/5433 ni
+  `host.docker.internal`).
+- **CI**: el job `compose` valida base y override de producción y ejecuta
+  `caddy validate` sobre el Caddyfile versionado.
+- **Arranque en contenedor**: `documents-service` no iniciaba servidor
+  (`CMD python -m app.main` solo importaba el módulo); se añadió `run()` con
+  uvicorn como en `ai-service`. `web` fija `HOSTNAME=0.0.0.0` para que el
+  server standalone de Next escuche en loopback (healthcheck) y acepte el
+  proxy de Caddy.
+
 ## Criterios de aceptación globales
 
 1. `rg 'FROM "Document"|FROM "ProjectDocument"' ai-service` no devuelve nada.

@@ -26,6 +26,9 @@ async function bootstrap() {
       frontendOrigin,
       'http://localhost:3000',
       'http://127.0.0.1:3000',
+      // F5: origen publico del stack Docker a traves de Caddy.
+      'http://localhost:8080',
+      'http://127.0.0.1:8080',
     ]),
   ];
 

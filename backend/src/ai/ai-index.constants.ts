@@ -58,7 +58,6 @@ export function resolveAiIndexMaxAttempts(
 
 /**
  * Base URL que el `ai-service` usará para descargar el contenido.
- * - ai-service nativo + backend en Compose: `http://localhost:3005`
  * - ambos en Compose: `http://api:3001`
  * - desarrollo nativo completo: `http://localhost:3001`
  */

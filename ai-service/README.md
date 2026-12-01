@@ -96,10 +96,10 @@ solo hay que rellenar:
 En ejecución nativa, además:
 
 - `AI_DATABASE_URL`: base **propia** del ai-service (`athenea_ai`), nunca la
-  del backend. Local: `postgresql://ai_user:ai_dev_password@localhost:5433/athenea_ai`.
+  del backend. Apunta a un Postgres propio en
+  `postgresql://ai_user:ai_dev_password@localhost:5432/athenea_ai`.
 - `AI_CONTENT_ALLOWED_ORIGINS`: orígenes desde los que se acepta
-  `contentUrl` (backend nativo en `http://localhost:3001`; backend en
-  Compose con el ai-service nativo en `http://localhost:3005`).
+  `contentUrl` (backend nativo en `http://localhost:3001`).
 
 El mismo token debe ir en `backend/.env` como `AI_SERVICE_TOKEN`.
 
@@ -184,18 +184,12 @@ Register-ScheduledTask -TaskName 'Athenea ai-service' `
   -Description 'RAG local (Ollama + pgvector) para Athenea Manager'
 ```
 
-## 7. Firewall (solo ejecución nativa)
+## 7. Puertos
 
-Si el `ai-service` corre en el host y el backend en Docker, el backend llega
-por `host.docker.internal`. Permite el puerto solo desde la subred de Docker:
-
-```powershell
-New-NetFirewallRule -DisplayName 'Athenea ai-service (Docker)' `
-  -Direction Inbound -Protocol TCP -LocalPort 8010 `
-  -RemoteAddress 172.16.0.0/12 -Action Allow
-```
-
-No abras `11434` (Ollama) ni `8010` al exterior.
+En Docker Compose, `ai-service` (8010) y Ollama (11434) **no publican
+puertos**: solo los alcanza `api` por la red interna. En ejecución nativa
+escucha en `AI_SERVICE_HOST` (`0.0.0.0` por defecto); no lo expongas al
+exterior.
 
 ## Endpoints
 
