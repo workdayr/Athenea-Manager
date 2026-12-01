@@ -142,7 +142,10 @@ jobs:
     timeout-minutes: 25
     env:
       DATABASE_URL: postgresql://placeholder:placeholder@localhost:5432/placeholder
-      NODE_ENV: production
+      # `pnpm install` omite devDependencies si NODE_ENV=production; el job
+      # necesita prisma y nest CLI para generar el cliente y exportar. El
+      # modo produccion se aplica solo en el paso de exportacion.
+      NODE_ENV: test
     steps:
       - uses: actions/checkout@v4
 
@@ -180,6 +183,8 @@ jobs:
         run: uv sync --frozen
 
       - name: Exportar contratos
+        env:
+          NODE_ENV: production
         run: |
           (cd backend && pnpm contracts:export)
           (cd ai-service && uv run python -m scripts.export_openapi)
