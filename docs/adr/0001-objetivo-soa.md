@@ -212,6 +212,18 @@ Comandos ejecutados en `fix/soa` antes de tocar arquitectura:
   de `backend/.agents|.claude|.cursor|.devin` se desversionaron con
   `git rm --cached` y quedaron cubiertos por `.gitignore` (ADR 0007).
 
+## Avance de F7 (2026-12-01)
+
+- **`scripts/verify-soa.sh`**: modos `--static` (rápido, por defecto), `--full`
+  (contratos + pruebas) y `--live` (stack levantado). Imprime PASS/FAIL/SKIP y
+  devuelve código distinto de cero si algo falla.
+- **`docs/SOA-EVIDENCIA.md`**: matriz de 8 criterios y 8 brechas con evidencia,
+  comando y ID de verificación, más limitaciones conocidas.
+- **CI**: job `soa-static` que ejecuta `bash scripts/verify-soa.sh --static`.
+  El modo vivo queda como verificación manual.
+- **README raíz**: enlaza la matriz y el script en la sección “Verificación
+  SOA”.
+
 ## Criterios de aceptación globales
 
 1. `rg 'FROM "Document"|FROM "ProjectDocument"' ai-service` no devuelve nada.

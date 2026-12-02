@@ -198,6 +198,16 @@ jobs:
             exit 1
           fi
 
+  soa-static:
+    name: SOA (verificación estática)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verificar criterios SOA
+        run: bash scripts/verify-soa.sh --static
+
   compose:
     name: Docker Compose (validación)
     runs-on: ubuntu-latest

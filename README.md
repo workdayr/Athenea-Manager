@@ -122,6 +122,16 @@ Ejecuta cada comando dentro de su carpeta. El CI de GitHub Actions
 `ai-service`, `documents-service`, `contracts`, `compose` y `docker-build` en
 cada push a `fix/**`/`feature/**` y en cada PR a `develop`.
 
+## Verificación SOA
+
+```bash
+bash scripts/verify-soa.sh --static   # rápido: no levanta el stack
+bash scripts/verify-soa.sh --full     # contratos + pruebas
+bash scripts/verify-soa.sh --live     # stack levantado
+```
+
+La matriz de evidencia está en [`docs/SOA-EVIDENCIA.md`](docs/SOA-EVIDENCIA.md).
+
 ## Contratos de API
 
 Los contratos versionados viven en [`docs/api/README.md`](docs/api/README.md):
@@ -148,7 +158,8 @@ cd documents-service && uv run python -m scripts.export_openapi
 - [`docs/adr/`](docs/adr/) — decisiones de arquitectura.
 - [`CHANGELOG.md`](CHANGELOG.md) — historial de versiones.
 - [`docker/backup/README.md`](docker/backup/README.md) — respaldo y restauración.
-- Matriz de evidencia SOA: `docs/SOA-EVIDENCIA.md` (se enlaza al cerrar F7).
+- [Matriz de evidencia SOA](docs/SOA-EVIDENCIA.md) y
+  [script de verificación](scripts/verify-soa.sh).
 
 ## Seguridad
 
