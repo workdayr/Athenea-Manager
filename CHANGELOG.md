@@ -75,6 +75,7 @@ documentos y paneles por rol.
 | `0.7.0` | 2026-10-20 | Dashboard | Paneles por rol, navegación RBAC, KPIs, embudo de ciclo de vida |
 | `0.8.0` | 2026-10-22 | US 4.1 | Visibilidad documental, congelamiento en estados terminales, auditoría |
 | `0.9.0` | 2026-10-23 | US 5.2 | Hitos, evidencia de estudiantes, `Draft → Proposed`, mocks de notificación |
+| `0.10.0` (propuesta) | 2026-12-01 | Cierre SOA | `documents-service`, `ai-service` dockerizado, Caddy, contratos, CI y documentación de entrega |
 
 **Cobertura funcional del SRS a la fecha**
 
@@ -104,6 +105,69 @@ Cambios posteriores a `0.9.0` (Fase 0 de saneamiento, 2026-11-12; Sprint 1
 de cierre de brechas, 2026-11-13; Sprints 2 a 5, 2026-11-14/15; Sprints 6/7,
 2026-11-16; US 3.2, 2026-11-18) y deudas conocidas detectadas al documentar
 el estado actual.
+
+### Añadido — Cierre SOA (2026-12-01) — versión propuesta `0.10.0`
+
+**Arquitectura y servicios**
+
+- **`documents-service` (F3, `2eef322b`).** Servicio FastAPI con base
+  `athenea_docs`, rol `docs_user`, volumen `documents_data`, endpoints
+  `POST/GET/DELETE /v1/files` y antivirus clamd INSTREAM *fail closed*. El
+  backend conserva la metadata y referencia cada archivo por `file_id`.
+- **`ai-service` dockerizado y Ollama en Compose (F2, `ffbbf82b`).** Imagen
+  propia, modelos locales `qwen3:8b` y `qwen3-embedding:0.6b`, sin puertos
+  publicados.
+- **Ingesta por push con outbox (F1, `932af52c`).** `Ai_Index_Job` se escribe
+  en la misma transacción del cambio de negocio y `AiIndexWorker` publica
+  `POST /v1/index` con reintentos y backoff. El `ai-service` ya no lee tablas
+  del backend.
+- **Contratos versionados y errores comunes (F4, `f1c9318d`).** REST bajo
+  `/v1`, contrato `{ code, message, field, requestId }`, `X-Request-Id`,
+  OpenAPI/SDL en `docs/api/` y job `contracts` que falla si hay deriva.
+- **Gateway Caddy (F5, `4e2d6bc0`; arranque de documents `e0e548f5`).** Único
+  punto de entrada; `api`, `web`, `ai`, `documents`, `ollama`, `postgres` y
+  `clamav` dejan de publicar puertos.
+- **CI de GitHub Actions (F0, `e0cb07bc`; corrección de contratos
+  `e1d81887`).** Jobs de backend, frontend, servicios Python, contratos,
+  Compose y build de imágenes.
+
+**Documentación y limpieza de entrega (F6–F7)**
+
+- README raíz, `backend/README.md` y `frontend/README.md` reales (F6-B,
+  `365968bc`).
+- ADRs 0002–0008 e índice en `docs/adr/` (F6-C).
+- Artefactos de herramientas de IA desversionados con `git rm --cached`
+  (F6-A, `c3ad9245`).
+- CHANGELOG actualizado con esta entrada (F6-C).
+- Script `scripts/verify-soa.sh` y matriz `docs/SOA-EVIDENCIA.md` (F7).
+- Job `soa-static` en CI (F7).
+
+### Cambiado — Cierre SOA (2026-12-01)
+
+- Todo el REST del backend vive bajo `/v1`; el BFF de Next reescribe
+  `/api/*` hacia esas rutas.
+- `ai-service` usa su base `athenea_ai`; `documents-service` usa
+  `athenea_docs`. Ningún servicio consulta tablas de otro.
+- Compose deja de publicar puertos de `api`, `web`, `postgres` y `clamav`;
+  solo Caddy publica `8080` (y Mailpit `8025` en desarrollo).
+- El descubrimiento de servicios pasa a variables de entorno
+  (`BACKEND_URL`, `AI_SERVICE_URL`, `DOCUMENTS_SERVICE_URL`, etc.).
+
+### Eliminado — Cierre SOA (2026-12-01)
+
+- `antivirus.service.ts` del backend; el escaneo vive en
+  `documents-service`.
+- El acceso del `ai-service` a `"Document"` y `"ProjectDocument"`.
+- Las referencias a `host.docker.internal` y las rutas absolutas de Windows
+  en el Compose productivo.
+
+### Seguridad — Cierre SOA (2026-12-01)
+
+- Antivirus movido a `documents-service` con comportamiento *fail closed*.
+- `ai-service` y `documents-service` no publican puertos; solo los alcanza
+  `api` por la red interna.
+- Tokens servicio a servicio `X-AI-Token` y `X-Docs-Token`; contratos de
+  error sin filtrar detalles internos.
 
 ### Añadido — Sprint 1 (2026-11-13)
 
