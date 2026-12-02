@@ -12,6 +12,12 @@
 **ZELLARA SOFTWARE SOLUTIONS**
 **UNIPOLI BIS INGENIERÍA EN SOFTWARE**
 
+> **Nota de vigencia (2026-12-01).** Este documento describe el diseño previo a
+> la rama `fix/soa`. La arquitectura vigente está en
+> [`docs/adr/0001-objetivo-soa.md`](docs/adr/0001-objetivo-soa.md) y en los ADRs
+> 0002–0008. Las secciones marcadas como “actualizado” reflejan el estado tras
+> F0–F7; el resto se conserva como registro del diseño original.
+
 ---
 
 ## Index
@@ -103,6 +109,12 @@ Within the backend, the system follows a modular monolith pattern: a single depl
 Each module additionally follows a layered structure internally: an interface layer (handling incoming requests), a business logic layer (domain rules), and a data access layer (persistence), keeping these concerns separated within every module.
 Asynchronous work (such as document ingestion, since source documents may be large or inconsistently formatted) runs through background job processing rather than blocking user requests.
 
+> **Actualizado tras `fix/soa`:** el backend sigue siendo un monolito modular,
+> pero el sistema ya no es un único despliegue. `documents-service` (F3) y
+> `ai-service` (F2) son servicios de dominio independientes, con base de datos y
+> ciclo de despliegue propios; Caddy es el único punto de entrada. Ver ADR 0002
+> (documentos), 0004 (persistencia) y 0006 (descubrimiento).
+
 **Why this style fits Athenea Manager:**
 
 | Criterion | How the architecture answers it |
@@ -116,8 +128,25 @@ Asynchronous work (such as document ingestion, since source documents may be lar
 ### 2.2. High-Level Architecture Diagram.
 Mermaid is a platform that allows users to generate visual charts or diagrams created entirely from plain text using a JavaScript-based tool. Instead of manually dragging and dropping shapes on a canvas, a user can write simple, Markdown-inspired code that a renderer automatically converts into a polished graphic. From now on, and for purposes of this document, mermaid will be highly used whenever diagrams are required.
 
-Link to view the diagram in detail (Mermaid):
-*[High-level Architecture Diagram Placeholder]*
+Diagrama vigente (actualizado tras `fix/soa`):
+
+```mermaid
+flowchart TD
+    U[Navegador] --> C[Caddy :8080]
+    C --> W[web Next.js :3000]
+    W --> A[api NestJS :3001]
+    A --> DB[(athenea_core)]
+    A --> D[documents-service :8020]
+    D --> DDB[(athenea_docs)]
+    D --> V[(volumen documents_data)]
+    D --> CL[ClamAV]
+    A --> AI[ai-service :8010]
+    AI --> ADB[(athenea_ai + pgvector)]
+    AI --> O[Ollama :11434]
+```
+
+Solo Caddy publica puertos; `api`, `web`, `ai`, `documents`, `ollama`,
+`postgres` y `clamav` viven en la red interna de Compose.
 
 ### 2.3. System Components and Modules
 
@@ -145,8 +174,8 @@ Link to view the diagram in detail (Mermaid):
 | **Authentication** | BetterAuth | Manage user identity, role-based access and token issuance. | Provides reliable support for stateful, redirect-driven HTTP exchanges necessary for OAuth 2.0 Institutional Logins. |
 | **Database** | PostgreSQL, Prisma ORM, pgvector | Persist system data and manage complex relationships securely. | The project domain is strongly relational, requiring the transactional consistency that a SQL database and a robust ORM provide, while pgvector allows data to be interpreted by the external LLM API. |
 | **Testing** | Jest, LangWatch, K6 | Validate application logic, monitor AI behavior and evaluate system performance under load. | Jest natively integrates with NestJS for unit and integration test, LangWatch is strictly necessary to evaluate LLM prompt accuracy, track AI behavior and monitor generation costs, K6 is required to simulate concurrent users and validate that the system meets the performance constraints. |
-| **Deployment** | Hostinger | Host the client frontend, backend API and database infrastructure. | A single backend deployable unit avoids the operational overhead of microservices, fitting the limited academic period and budget constraints perfectly. |
-| **LLM API** | Gemini 1.5 Flash | tbd | tbd |
+| **Deployment** | Docker Compose + Caddy | Run the gateway, web, API and the two domain services from one reproducible Compose stack. | A single command (`docker compose up -d --build`) reproduces the stack; Caddy is the only published entry point and TLS is terminated by Cloudflare Tunnel in production. |
+| **LLM API** | Ollama (local) | `qwen3:8b` for chat and `qwen3-embedding:0.6b` for embeddings. | Local models keep authorized document fragments on-premises and avoid an external LLM API; the trade-off is RAM/disk for the models and slower first start. |
 
 ---
 
@@ -488,16 +517,22 @@ The error-handling approach follows these principles: Fail closed, Isolate optio
 | Decision | Alternatives | Selected Option | Rationale | Consequences |
 | :--- | :--- | :--- | :--- | :--- |
 | **Database** | MySQL / PostgreSQL / MongoDB | PostgreSQL | Relational data and constraints; transactional integrity. | Requires relational schema design and migrations. |
-| **Backend style** | Microservices / Modular monolith / Unstructured monolith | Modular monolith | Matches team size and limited timeline; avoids operational overhead of microservices. | All modules share a single deployment lifecycle. |
+| **Backend style** | Microservices / Modular monolith / Unstructured monolith | Modular monolith for `api` + two domain services (`documents`, `ai`) | Keeps the domain modules together while isolating files/antivirus and RAG with their own databases and deployment. | Three deployment lifecycles and three databases; more operational work than a single monolith. |
 | **API style** | Pure REST / Pure GraphQL / Hybrid | Hybrid (REST + GraphQL + SSE) | Different operations have fundamentally different needs. | Increases the number of concepts the team must learn and document. |
-| **AI architecture** | Locally hosted LLM / Direct external LLM / RAG + external LLM API | RAG + external LLM API | No dedicated GPU infrastructure available; RAG grounds responses in authorized documents. | Response quality depends on retrieval accuracy; subject to external rate limits. |
-| **Vector storage** | Dedicated vector database / pgvector | pgvector on the existing PostgreSQL instance | Avoids introducing and maintaining a separate database technology. | Vector search performance may not scale as well as a purpose-built database under large corpora. |
+| **AI architecture** | Locally hosted LLM / Direct external LLM / RAG + external LLM API | RAG + local Ollama | No external LLM API is needed; RAG grounds responses in authorized documents and keeps data on-premises. | Requires ~8 GB RAM and ~7 GB disk for models; response quality depends on retrieval accuracy. |
+| **Vector storage** | Dedicated vector database / pgvector | pgvector in `athenea_ai` | Keeps vectors in the AI service's own PostgreSQL database without a separate vector technology. | Vector search performance may not scale as well as a purpose-built database under large corpora. |
 
 ---
 
 ## 14. Technical Risks and Open Questions
 
 ### 14.1. Matrix of unresolved technical risks prior to implementation.
+
+> **Actualizado tras `fix/soa`:** varios riesgos de esta tabla ya se resolvieron.
+> El modelo local es Ollama (`qwen3:8b` + `qwen3-embedding:0.6b`), no Gemini
+> (R-01/R-02); el despliegue es Docker Compose + Caddy, no Hostinger (R-03). Se
+> conservan como registro del diseño original; el estado vigente está en el
+> ADR 0001 y en `docs/SOA-EVIDENCIA.md`.
 
 | ID | Risk or open question | Severity | Affects | Proposed mitigation or decision needed |
 | :--- | :--- | :--- | :--- | :--- |
@@ -514,6 +549,10 @@ The error-handling approach follows these principles: Fail closed, Isolate optio
 ## 15. Traceability Matrix
 
 ### 15.1. Final mapping
+
+> **Actualizado tras `fix/soa`:** las rutas REST del backend viven bajo `/v1`
+> (por ejemplo, `/v1/projects/...`); el BFF de Next reescribe `/api/*` hacia
+> esas rutas. Los contratos vigentes están en `docs/api/`.
 
 | Requirement | Architecture Component | UI | Database | API | Diagram |
 | :--- | :--- | :--- | :--- | :--- | :--- |
