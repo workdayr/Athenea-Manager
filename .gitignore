@@ -117,3 +117,16 @@ __pycache__/
 .ruff_cache/
 ai-service/.venv/
 ai-service/.env
+
+# ==========================================
+# ARTEFACTOS DE HERRAMIENTAS DE IA
+# ==========================================
+# No forman parte de la entrega. Se desversionan con `git rm --cached`
+# conservando las copias locales.
+CLAUDE.md
+AGENTS.md
+.devin/
+.claude/
+.cursor/
+.agents/
+.windsurf/
