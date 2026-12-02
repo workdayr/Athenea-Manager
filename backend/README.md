@@ -1,114 +1,107 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# api — backend NestJS de Athenea Manager
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Servicio de dominio del sistema. Expone GraphQL y REST bajo `/v1`, aplica las
+reglas de negocio, conserva la metadata de los documentos y orquesta las
+llamadas a `documents-service` y `ai-service`. El navegador nunca lo llama
+directamente: lo hace el BFF de Next a través de Caddy.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Módulos
 
-## Description
+La carpeta `src/` contiene:
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+| Módulo | Responsabilidad |
+| --- | --- |
+| `admin` | Administración de usuarios, roles y catálogos. |
+| `ai` | Outbox `Ai_Index_Job`, worker de indexación y endpoint interno de contenido. |
+| `archive` | Archivado y retención de proyectos. |
+| `assistant` | Resolución GraphQL del asistente RAG. |
+| `audit` | Registro de auditoría y consulta de eventos. |
+| `auth` | BetterAuth, sesiones, roles y guards. |
+| `calls` | Convocatorias y cupos. |
+| `common` | Errores, filtros, request id, cifrado y utilidades compartidas. |
+| `db` | Acceso a datos y utilidades de persistencia. |
+| `documents` | Visibilidad, descarga y revisión de documentos. |
+| `documents_client` | Cliente HTTP de `documents-service`. |
+| `document_upload` | Carga segura, cuotas y validaciones de archivos. |
+| `health` | `GET /health` y `GET /health/ready`. |
+| `milestones` | Hitos, tareas y evidencia de estudiantes. |
+| `notifications` | Notificaciones in-app y outbox de correo. |
+| `products` | Productos de investigación. |
+| `projects` | Registro, ciclo de vida y equipos de proyecto. |
+| `proposal_evaluation` | Evaluación de propuestas y dictámenes. |
+| `proposal_versions` | Versiones e historial de propuestas. |
+| `reporting` | Dashboards y exportación de reportes. |
+| `scripts` | Exportadores internos, incluido `contracts:export`. |
+| `search` | Búsqueda institucional. |
+| `teams` | Invitaciones y miembros de equipo. |
 
-## Project setup
+`generated/` contiene el cliente Prisma generado y no se edita a mano.
 
-```bash
-$ pnpm install
-```
-
-## Compile and run the project
-
-```bash
-# development
-$ pnpm run start
-
-# watch mode
-$ pnpm run start:dev
-
-# production mode
-$ pnpm run start:prod
-```
-
-## Run tests
+## Comandos
 
 ```bash
-# unit tests
-$ pnpm run test
-
-# e2e tests
-$ pnpm run test:e2e
-
-# test coverage
-$ pnpm run test:cov
+pnpm install
+pnpm start:dev          # desarrollo con recarga
+pnpm build              # compila a dist/
+pnpm start:prod          # ejecuta dist/main.js
+pnpm lint               # oxlint src/ test/
+pnpm test               # pruebas unitarias (vitest)
+pnpm test:e2e           # pruebas end-to-end
+pnpm test:integration   # pruebas de integración
+pnpm contracts:export   # regenera docs/api (SDL + OpenAPI)
 ```
 
-## Deployment
+## Variables de entorno
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+Copia `backend/.env.example` a `backend/.env`. Las claves principales son:
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+| Variable | Uso |
+| --- | --- |
+| `DATABASE_URL` | Postgres del dominio (`athenea_core`); Neon o Postgres externo. |
+| `BETTER_AUTH_SECRET` | Secreto de BetterAuth (mínimo 32 caracteres). |
+| `BETTER_AUTH_URL` | URL pública del backend (`http://localhost:8080` con Caddy). |
+| `PORT` | Puerto interno del API (`3001`). |
+| `FRONTEND_ORIGIN` | Origen permitido por CORS. |
+| `NODE_ENV` | `development`, `test` o `production`. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth institucional opcional. |
+| `AUTHORIZED_EMAIL_DOMAINS` | Dominios permitidos para registro. |
+| `UPLOAD_DIR` | Volumen de archivos legacy (`/app/uploads` en Compose). |
+| `SMTP_*` | Correo saliente; en desarrollo apunta a Mailpit. |
+| `DATA_ENCRYPTION_KEY` | Clave de cifrado de campos sensibles. |
+| `AI_SERVICE_URL` / `AI_SERVICE_TOKEN` | URL y token de `ai-service`. |
+| `AI_CONTENT_BASE_URL` | URL interna que `ai-service` usa para descargar PDFs. |
+| `DOCUMENTS_SERVICE_URL` / `DOCUMENTS_SERVICE_TOKEN` | URL y token de `documents-service`. |
+
+El archivo `.env.example` documenta el resto de variables (intervalos de jobs,
+límites de reintentos, retención y SMTP).
+
+## Migraciones Prisma
+
+Con `DATABASE_URL` configurada:
 
 ```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
+pnpm exec prisma generate
+pnpm exec prisma migrate deploy
+pnpm exec prisma migrate status
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+Para Neon, usa la URL directa (sin `-pooler`) al aplicar migraciones. El
+servicio `postgres` de Compose **no** es la base del backend: solo hospeda
+`athenea_ai` y `athenea_docs`.
 
-## Observability
+## Contratos
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+Los contratos versionados viven en `docs/api/`. Para regenerarlos:
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
+```bash
+pnpm contracts:export
+```
 
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
+El job `contracts` de CI falla si `docs/api` cambia después de exportar.
 
-## Resources
+## Documentación
 
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observer](https://observer.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+- [README raíz](../README.md)
+- [Contratos de API](../docs/api/README.md)
+- [Decisiones de arquitectura](../docs/adr/)
+- [Changelog](../CHANGELOG.md)

@@ -1,36 +1,53 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# web — frontend Next.js de Athenea Manager
 
-## Getting Started
+Aplicación Next.js que hace de **BFF y UI**. El navegador solo habla con Caddy;
+Next reescribe `/api/*` hacia el backend NestJS (`api:3001` en Compose o
+`http://localhost:3001` en desarrollo nativo). El backend y los microservicios
+no se exponen directamente al navegador.
 
-First, run the development server:
+## Comandos
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm install
+pnpm dev      # desarrollo en http://localhost:3000
+pnpm build    # build de producción (standalone)
+pnpm start    # sirve el build
+pnpm lint     # ESLint
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Con Docker Compose, el build se hace dentro de la imagen y Caddy publica la
+aplicación en <http://localhost:8080>.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Variables de entorno
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Copia `frontend/.env.example` a `frontend/.env`:
 
-## Learn More
+| Variable | Uso |
+| --- | --- |
+| `BACKEND_URL` | URL del backend para los `rewrites()` del BFF. Se evalúa en **build time**; en Compose debe ser `http://api:3001`. |
+| `ALLOWED_DEV_ORIGINS` | Orígenes extra permitidos por `next dev` para HMR/fuentes (lista separada por comas). |
+| `NEXT_PUBLIC_API_URL` | Opcional; si se deja vacío, el cliente usa el mismo origen y los rewrites. |
 
-To learn more about Next.js, take a look at the following resources:
+## Rutas proxeadas
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+`next.config.ts` reescribe, entre otras:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `/api/auth/*` → `BACKEND_URL/api/auth/*`
+- `/api/graphql` → `BACKEND_URL/graphql`
+- `/api/projects/*` → `BACKEND_URL/v1/projects/*`
+- `/api/documents/*` → `BACKEND_URL/v1/documents/*`
+- `/api/reports/*` → `BACKEND_URL/v1/reports/*`
 
-## Deploy on Vercel
+Así el navegador evita CORS y nunca conoce la URL interna del API.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Nota sobre `AGENTS.md`
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+`next dev` regenera `frontend/AGENTS.md`. El archivo está ignorado por
+`.gitignore` y no debe versionarse; si aparece como cambio pendiente, revisa
+que el patrón siga vigente.
+
+## Documentación
+
+- [README raíz](../README.md)
+- [Contratos de API](../docs/api/README.md)
+- [Decisiones de arquitectura](../docs/adr/)
