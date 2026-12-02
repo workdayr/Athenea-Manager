@@ -198,6 +198,20 @@ Comandos ejecutados en `fix/soa` antes de tocar arquitectura:
   server standalone de Next escuche en loopback (healthcheck) y acepte el
   proxy de Caddy.
 
+## Avance de F6 (2026-12-01)
+
+- **README de entrega**: `README.md` en la raíz (arquitectura, arranque,
+  migraciones, pruebas, contratos y seguridad), `backend/README.md` real y
+  `frontend/README.md` con el rol de BFF.
+- **ADRs**: se añadieron `0002`–`0008` y el índice `docs/adr/README.md`; cubren
+  `documents-service`, contratos/errores, persistencia por servicio, ingesta
+  por outbox, descubrimiento por entorno, artefactos de IA y archivos legacy.
+- **CHANGELOG**: entrada de cierre SOA bajo “No publicado” con versión
+  propuesta `0.10.0` y referencias a los commits de F0–F6.
+- **Artefactos de IA**: `frontend/CLAUDE.md`, `frontend/AGENTS.md` y los skills
+  de `backend/.agents|.claude|.cursor|.devin` se desversionaron con
+  `git rm --cached` y quedaron cubiertos por `.gitignore` (ADR 0007).
+
 ## Criterios de aceptación globales
 
 1. `rg 'FROM "Document"|FROM "ProjectDocument"' ai-service` no devuelve nada.
