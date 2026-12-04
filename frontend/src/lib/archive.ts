@@ -43,6 +43,24 @@ export interface ArchiveOutcome {
   archiveId: number | null;
 }
 
+const ARCHIVE_SKIP_REASONS: Record<string, string> = {
+  not_found: 'El proyecto no existe.',
+  not_closed: 'El proyecto no está cerrado (Closed).',
+  already_archived: 'El proyecto ya estaba archivado.',
+  not_published:
+    'El proyecto nunca salió de borrador; no califica para el archivado institucional (RF-020).',
+};
+
+export function archiveOutcomeMessage(outcome: ArchiveOutcome): string {
+  if (outcome.status === 'archived') {
+    return 'Expediente archivado en modo solo lectura.';
+  }
+  if (outcome.reason && ARCHIVE_SKIP_REASONS[outcome.reason]) {
+    return ARCHIVE_SKIP_REASONS[outcome.reason] as string;
+  }
+  return outcome.error ?? `No se archivó (${outcome.status}).`;
+}
+
 export interface ArchiveBatchResult {
   scanned: number;
   archived: number;

@@ -10,6 +10,9 @@ const { prismaMock, txMock } = vi.hoisted(() => {
     project_Archive: {
       create: vi.fn(),
     },
+    project_Status_Transition: {
+      count: vi.fn(),
+    },
   };
 
   const prisma = {
@@ -78,6 +81,8 @@ beforeEach(() => {
   txMock.project.findUnique.mockResolvedValue(projectRow);
   txMock.project_Archive.create.mockResolvedValue({ archive_id: 11 });
   txMock.project.update.mockResolvedValue({ ...projectRow, is_read_only: true });
+  // Por defecto el proyecto salio de borrador (Draft -> Proposed).
+  txMock.project_Status_Transition.count.mockResolvedValue(1);
 
   prismaMock.project.findMany.mockResolvedValue([{ project_id: 5 }]);
   prismaMock.archive_Alert.create.mockResolvedValue({ alert_id: 1 });
@@ -152,6 +157,24 @@ describe('ProjectArchiveService (RF-020)', () => {
       reason: 'already_archived',
     });
     expect(txMock.project_Archive.create).not.toHaveBeenCalled();
+  });
+
+  it('omite un proyecto que nunca salio de borrador', async () => {
+    txMock.project_Status_Transition.count.mockResolvedValue(0);
+
+    const outcome = await service().archiveProject(5);
+
+    expect(outcome).toEqual({
+      status: 'skipped',
+      projectId: 5,
+      reason: 'not_published',
+    });
+    expect(txMock.project_Status_Transition.count).toHaveBeenCalledWith({
+      where: { project_id: 5, to_status: 'Proposed' },
+    });
+    expect(txMock.project_Archive.create).not.toHaveBeenCalled();
+    expect(txMock.project.update).not.toHaveBeenCalled();
+    expect(prismaMock.archive_Alert.create).not.toHaveBeenCalled();
   });
 
   it('omite un proyecto inexistente', async () => {
@@ -256,6 +279,32 @@ describe('ProjectArchiveService (RF-020)', () => {
       select: { project_id: true },
       orderBy: { project_id: 'asc' },
       take: expect.any(Number),
+    });
+  });
+
+  it('cuenta como omitidos los cerrados que nunca se publicaron', async () => {
+    prismaMock.project.findMany.mockResolvedValue([
+      { project_id: 5 },
+      { project_id: 6 },
+    ]);
+    txMock.project.findUnique.mockImplementation(
+      async ({ where }: { where: { project_id: number } }) => ({
+        ...projectRow,
+        project_id: where.project_id,
+      }),
+    );
+    txMock.project_Status_Transition.count.mockImplementation(
+      async ({ where }: { where: { project_id: number } }) =>
+        where.project_id === 6 ? 0 : 1,
+    );
+
+    const summary = await service().archiveClosedProjects();
+
+    expect(summary).toEqual({
+      scanned: 2,
+      archived: 1,
+      skipped: 1,
+      failed: 0,
     });
   });
 
