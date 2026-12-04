@@ -9,7 +9,10 @@ import {
 } from '../documents_client/documents.client.js';
 import type { DocType, Prisma } from '../generated/prisma/client.js';
 import { applyStatusTransition } from './project-lifecycle.service.js';
-import { canViewConfidentialProject } from './project-visibility.policy.js';
+import {
+  canViewConfidentialProject,
+  canViewDraftProject,
+} from './project-visibility.policy.js';
 import {
   ACTIVE_PROJECT_STATUSES,
   PROJECT_ERROR_CODES,
@@ -518,6 +521,13 @@ export async function getProjectForViewer(
     fail(
       PROJECT_ERROR_CODES.FORBIDDEN,
       'No tienes acceso a este proyecto.',
+      403,
+    );
+  }
+  if (project.status === 'Draft' && !canViewDraftProject(user, isMember)) {
+    fail(
+      PROJECT_ERROR_CODES.FORBIDDEN,
+      'Los borradores solo son visibles para el equipo del proyecto.',
       403,
     );
   }

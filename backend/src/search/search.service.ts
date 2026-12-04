@@ -95,6 +95,17 @@ export class SearchService {
     const userSearchAllowed = canSearchUsers(user.role);
     const like = `%${query}%`;
     const typeFilter = Prisma.sql`r."type" IN (${Prisma.join(selectedTypes)})`;
+    // El administrador general no ve borradores ajenos (solo su equipo).
+    const draftVisibility = isAdmin
+      ? Prisma.sql`AND (
+          p."status" <> 'Draft'
+          OR EXISTS (
+            SELECT 1 FROM "Project_User" pu
+            WHERE pu."project_id" = p."project_id"
+              AND pu."user_id" = ${user.id}
+          )
+        )`
+      : Prisma.empty;
 
     const rows = await prisma.$queryRaw<SearchRow[]>`
       WITH results AS (
@@ -124,6 +135,7 @@ export class SearchService {
               AND pu."user_id" = ${user.id}
           )
         )
+        ${draftVisibility}
 
         UNION ALL
 

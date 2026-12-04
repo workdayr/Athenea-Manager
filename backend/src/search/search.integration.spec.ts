@@ -41,6 +41,7 @@ let principalInvestigator: AuthenticatedUser;
 let publicProjectId: number;
 let studentConfidentialProjectId: number;
 let otherConfidentialProjectId: number;
+let draftProjectId: number;
 let draftCallId: number;
 let openCallId: number;
 
@@ -60,6 +61,7 @@ async function createUser(
 async function createProject(input: {
   title: string;
   isConfidential: boolean;
+  status?: 'Draft' | 'Active';
   memberId?: string;
   memberRole?: 'Principal_Investigator' | 'Assistant';
 }): Promise<number> {
@@ -69,7 +71,7 @@ async function createProject(input: {
       objectives: `Objetivos de ${token}`,
       start_date: new Date('2026-01-01T00:00:00.000Z'),
       end_date: new Date('2026-12-31T00:00:00.000Z'),
-      status: 'Active',
+      status: input.status ?? 'Active',
       is_confidential: input.isConfidential,
     },
   });
@@ -159,6 +161,13 @@ describe.skipIf(!dbReady)('Busqueda interna (integracion, RF-012)', () => {
       memberId: principalInvestigator.id,
       memberRole: 'Principal_Investigator',
     });
+    draftProjectId = await createProject({
+      title: 'proyecto borrador privado',
+      isConfidential: false,
+      status: 'Draft',
+      memberId: principalInvestigator.id,
+      memberRole: 'Principal_Investigator',
+    });
 
     draftCallId = await createCall('DRAFT', 'borrador');
     openCallId = await createCall('OPEN', 'abierta');
@@ -218,6 +227,22 @@ describe.skipIf(!dbReady)('Busqueda interna (integracion, RF-012)', () => {
     expect(projectIdsFound).not.toContain(otherConfidentialProjectId);
     expect(callIdsFound).toContain(openCallId);
     expect(callIdsFound).not.toContain(draftCallId);
+  });
+
+  it('el administrador no ve borradores ajenos, pero el equipo si', async () => {
+    const adminPage = await service.search(admin, token, ['PROJECT'], 1, 50);
+    const adminProjectIds = adminPage.items.map((item) => Number(item.id));
+    expect(adminProjectIds).not.toContain(draftProjectId);
+
+    const piPage = await service.search(
+      principalInvestigator,
+      token,
+      ['PROJECT'],
+      1,
+      50,
+    );
+    const piProjectIds = piPage.items.map((item) => Number(item.id));
+    expect(piProjectIds).toContain(draftProjectId);
   });
 
   it('rechaza consultas demasiado cortas con VALIDATION_ERROR', async () => {

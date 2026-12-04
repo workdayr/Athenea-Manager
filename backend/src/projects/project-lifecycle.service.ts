@@ -21,7 +21,10 @@ import {
   validateJustification,
 } from './project-lifecycle.policy.js';
 import { assertProjectWritable } from './project-write-guard.js';
-import { canViewConfidentialProject } from './project-visibility.policy.js';
+import {
+  canViewConfidentialProject,
+  canViewDraftProject,
+} from './project-visibility.policy.js';
 import type { AuthenticatedUser } from './session.guard.js';
 
 /** Error de dominio: se mapea a GraphQL (extensions.code). */
@@ -415,6 +418,13 @@ export class ProjectLifecycleService {
       fail(
         LIFECYCLE_ERROR_CODES.FORBIDDEN,
         'No tienes acceso al historial de este proyecto.',
+        403,
+      );
+    }
+    if (project.status === 'Draft' && !canViewDraftProject(user, isMember)) {
+      fail(
+        LIFECYCLE_ERROR_CODES.FORBIDDEN,
+        'Los borradores solo son visibles para el equipo del proyecto.',
         403,
       );
     }

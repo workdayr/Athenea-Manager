@@ -1,7 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { prisma } from '../db/prisma.js';
 import type { Prisma, ProjectStatus } from '../generated/prisma/client.js';
-import { confidentialProjectFilter } from '../projects/project-visibility.policy.js';
+import {
+  confidentialProjectFilter,
+  draftProjectFilter,
+} from '../projects/project-visibility.policy.js';
 import type { AuthenticatedUser } from '../projects/session.guard.js';
 import { TtlCache } from './reporting.cache.js';
 import {
@@ -147,15 +150,19 @@ function metricWhere(filters: NormalizedFilters): Prisma.ProjectWhereInput {
 
 /**
  * BR-007: los listados institucionales ocultan proyectos confidenciales a
- * quien no pertenece al equipo (salvo administradores generales). Se usa
- * `AND` para no pisar el `OR` de la busqueda por titulo/PI.
+ * quien no pertenece al equipo (salvo administradores generales). Ademas, el
+ * administrador general no ve borradores ajenos. Se usa `AND` para no pisar
+ * el `OR` de la busqueda por titulo/PI.
  */
 function withViewerVisibility(
   where: Prisma.ProjectWhereInput,
   user: AuthenticatedUser,
 ): Prisma.ProjectWhereInput {
-  const filter = confidentialProjectFilter(user);
-  return filter ? { AND: [where, filter] } : where;
+  const filters = [
+    confidentialProjectFilter(user),
+    draftProjectFilter(user),
+  ].filter((filter): filter is Prisma.ProjectWhereInput => filter !== null);
+  return filters.length > 0 ? { AND: [where, ...filters] } : where;
 }
 
 function tableWhere(
