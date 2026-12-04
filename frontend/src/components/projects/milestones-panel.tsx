@@ -33,13 +33,18 @@ export function MilestonesPanel({
   projectId,
   canManage,
   currentUserId,
+  projectStatus,
   readOnly = false,
 }: {
   projectId: number;
   canManage: boolean;
   currentUserId: string;
+  projectStatus: string;
   readOnly?: boolean;
 }) {
+  // RF-006: solo se planifican hitos cuando el proyecto ya fue aprobado.
+  const canCreateMilestones =
+    projectStatus === 'Approved' || projectStatus === 'Active';
   const toast = useToast();
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [members, setMembers] = useState<TeamMember[]>([]);
@@ -265,6 +270,11 @@ export function MilestonesPanel({
           {readOnly ? (
             <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
               El proyecto esta archivado; no admite nuevos hitos.
+            </p>
+          ) : !canCreateMilestones ? (
+            <p className="mt-3 rounded-md border border-line bg-surface-2 p-3 text-xs text-muted">
+              Los hitos se planifican cuando el proyecto ha sido aprobado
+              (estado Approved o Active).
             </p>
           ) : (
             <form

@@ -423,6 +423,7 @@ function ProjectDetailContent({ user }: { user: DashboardUser }) {
             projectId={projectId}
             canManage={canManage}
             currentUserId={user.id}
+            projectStatus={project.status}
             readOnly={project.isReadOnly}
           />
         )}

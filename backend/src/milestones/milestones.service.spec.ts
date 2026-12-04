@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { prismaMock, txMock } = vi.hoisted(() => {
   const tx = {
-    milestone: { update: vi.fn() },
+    milestone: { update: vi.fn(), create: vi.fn() },
+    audit_Log: { create: vi.fn() },
     user: { findUnique: vi.fn() },
     notification: { create: vi.fn() },
     email_Outbox: { create: vi.fn() },
@@ -70,6 +71,8 @@ beforeEach(() => {
     ...milestoneRow,
     status: 'Completed',
   });
+  txMock.milestone.create.mockResolvedValue(milestoneRow);
+  txMock.audit_Log.create.mockResolvedValue({});
   txMock.user.findUnique.mockResolvedValue({
     id: 'student-1',
     email: 'student-1@unipolidgo.edu.mx',
@@ -145,6 +148,70 @@ describe('getMilestones (RF-001/RF-006)', () => {
       service.getMilestones(user('committee-1', 'COMMITTEE'), 10),
     ).rejects.toMatchObject({ extensions: { code: 'FORBIDDEN' } });
   });
+});
+
+describe('createMilestone (RF-006)', () => {
+  const input = {
+    projectId: 10,
+    name: 'Nueva tarea',
+    assigneeId: 'student-1',
+    dueDate: '2026-06-01',
+  };
+
+  it.each([
+    'Draft',
+    'Proposed',
+    'Under_Review',
+    'Rejected',
+    'Suspended',
+    'Completed',
+    'Closed',
+  ])('rechaza crear hitos si el proyecto esta en %s', async (status) => {
+    prismaMock.project.findUnique.mockResolvedValue({
+      project_id: 10,
+      title: 'Proyecto',
+      status,
+      is_read_only: false,
+    });
+
+    await expect(
+      service.createMilestone(
+        user('pi-1', 'PRINCIPAL_INVESTIGATOR'),
+        input,
+        '127.0.0.1',
+      ),
+    ).rejects.toMatchObject({
+      extensions: { code: 'PROJECT_NOT_APPROVED' },
+    });
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it.each(['Approved', 'Active'])(
+    'permite crear hitos si el proyecto esta en %s',
+    async (status) => {
+      prismaMock.project.findUnique.mockResolvedValue({
+        project_id: 10,
+        title: 'Proyecto',
+        status,
+        is_read_only: false,
+      });
+      prismaMock.project_User.findFirst.mockResolvedValue({
+        user: { id: 'student-1', name: 'Estudiante' },
+      });
+
+      const created = await service.createMilestone(
+        user('pi-1', 'PRINCIPAL_INVESTIGATOR'),
+        input,
+        '127.0.0.1',
+      );
+
+      expect(created).toMatchObject({ milestoneId: 1 });
+      expect(txMock.milestone.create).toHaveBeenCalled();
+      expect(txMock.audit_Log.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ action: 'milestone_created' }),
+      });
+    },
+  );
 });
 
 describe('confirmMilestone (RF-014)', () => {

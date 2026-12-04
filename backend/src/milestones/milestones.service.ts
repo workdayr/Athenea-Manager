@@ -16,6 +16,7 @@ import {
 import {
   daysOverdue,
   dueNoticeThreshold,
+  MILESTONE_CREATABLE_STATUSES,
   MILESTONE_ERROR_CODES,
   MILESTONE_SCAN_BATCH_SIZE,
   resolveMilestoneDelayDays,
@@ -145,6 +146,16 @@ export class MilestonesService {
       input.projectId,
     );
     assertProjectWritable(project as { is_read_only?: boolean | null });
+    if (
+      !(MILESTONE_CREATABLE_STATUSES as readonly string[]).includes(
+        project.status,
+      )
+    ) {
+      throw new GraphQLError(
+        'Los hitos solo pueden crearse en proyectos aprobados y en ejecucion (Approved o Active).',
+        { extensions: { code: MILESTONE_ERROR_CODES.PROJECT_NOT_APPROVED } },
+      );
+    }
     const assignee = await this.requireProjectMember(
       input.projectId,
       input.assigneeId,
