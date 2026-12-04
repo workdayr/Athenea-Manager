@@ -13,6 +13,7 @@ import { Roles } from '../auth/roles.decorator.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { CurrentUser } from './current-user.decorator.js';
 import {
+  AvailableTransitionGql,
   ProjectSlaScanResultGql,
   ProjectStatusTransitionGql,
   ProjectTransitionResultGql,
@@ -105,6 +106,25 @@ export class ProjectLifecycleResolver {
       gql.transitionId = result.transitionId;
       gql.changedAt = result.changedAt;
       return gql;
+    } catch (error) {
+      toGraphQLError(error);
+    }
+  }
+
+  /** F1-02: transiciones disponibles para el visor segun la matriz de roles. */
+  @Query(() => [AvailableTransitionGql])
+  async projectAvailableTransitions(
+    @Args('projectId', { type: () => Int }) projectId: number,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<AvailableTransitionGql[]> {
+    try {
+      const rows = await this.lifecycle.availableTransitions(user, projectId);
+      return rows.map((row) => {
+        const gql = new AvailableTransitionGql();
+        gql.toStatus = row.toStatus as ProjectStatusGql;
+        gql.requiresJustification = row.requiresJustification;
+        return gql;
+      });
     } catch (error) {
       toGraphQLError(error);
     }

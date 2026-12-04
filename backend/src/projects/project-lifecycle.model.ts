@@ -50,6 +50,16 @@ export class ProjectTransitionResultGql {
   changedAt!: Date;
 }
 
+/** F1-02: transicion que el visor puede ejecutar desde el estado actual. */
+@ObjectType()
+export class AvailableTransitionGql {
+  @Field(() => ProjectStatusGql)
+  toStatus!: ProjectStatusGql;
+
+  @Field()
+  requiresJustification!: boolean;
+}
+
 /** F1-02: resumen del job de SLA de revision. */
 @ObjectType()
 export class ProjectSlaScanResultGql {

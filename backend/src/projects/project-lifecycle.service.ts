@@ -14,6 +14,7 @@ import {
   resolveSlaReviewDays,
 } from './project-lifecycle.constants.js';
 import {
+  availableTransitionsFor,
   canRoleTransition,
   findTransitionRule,
   isProjectStatus,
@@ -69,6 +70,12 @@ export interface StatusHistoryRow {
 export interface SlaScanResult {
   scanned: number;
   notified: number;
+}
+
+/** Transicion que el visor puede ejecutar desde el estado actual. */
+export interface AvailableTransition {
+  toStatus: string;
+  requiresJustification: boolean;
 }
 
 interface ProjectFlagsRow {
@@ -445,6 +452,104 @@ export class ProjectLifecycleService {
       include: { actor: { select: { name: true } } },
     });
     return rows as unknown as StatusHistoryRow[];
+  }
+
+  /**
+   * F1-02 / RF-003: transiciones que el visor puede ejecutar desde el estado
+   * actual, ya filtradas por rol y por la decision formal del comite.
+   */
+  async availableTransitions(
+    user: AuthenticatedUser,
+    projectId: number,
+  ): Promise<AvailableTransition[]> {
+    const project = await prisma.project.findUnique({
+      where: { project_id: projectId },
+      include: {
+        projectUsers: { select: { user_id: true, project_role: true } },
+      },
+    });
+    if (!project) {
+      fail(LIFECYCLE_ERROR_CODES.NOT_FOUND, 'El proyecto no existe.', 404);
+    }
+
+    const isMember = project.projectUsers.some(
+      (member) => member.user_id === user.id,
+    );
+    const isInstitutional = (
+      [ROLES.ADMINISTRATOR, ROLES.COORDINATOR, ROLES.COMMITTEE] as string[]
+    ).includes(user.role);
+    if (!isMember && !isInstitutional) {
+      fail(
+        LIFECYCLE_ERROR_CODES.FORBIDDEN,
+        'No tienes acceso al ciclo de vida de este proyecto.',
+        403,
+      );
+    }
+    if (project.status === 'Draft' && !canViewDraftProject(user, isMember)) {
+      fail(
+        LIFECYCLE_ERROR_CODES.FORBIDDEN,
+        'Los borradores solo son visibles para el equipo del proyecto.',
+        403,
+      );
+    }
+    if (
+      project.is_confidential &&
+      !canViewConfidentialProject(user, isMember)
+    ) {
+      fail(
+        LIFECYCLE_ERROR_CODES.FORBIDDEN,
+        'El proyecto es confidencial y solo su equipo y los administradores pueden consultarlo (BR-007).',
+        403,
+      );
+    }
+
+    // RF-020: un expediente archivado es inmutable.
+    if (project.is_read_only) {
+      return [];
+    }
+
+    const isProjectPi = project.projectUsers.some(
+      (member) =>
+        member.user_id === user.id &&
+        member.project_role === 'Principal_Investigator',
+    );
+    if (user.role === ROLES.PRINCIPAL_INVESTIGATOR && !isProjectPi) {
+      return [];
+    }
+
+    let rules = availableTransitionsFor(user.role, project.status);
+    if (rules.length === 0) {
+      return [];
+    }
+
+    // RNF/RF-019: no ofrecer Aprobar/Rechazar sin una decision formal previa.
+    const decisionTargets = rules.filter(
+      (rule) => rule.to === 'Approved' || rule.to === 'Rejected',
+    );
+    if (decisionTargets.length > 0) {
+      const decisions = await prisma.proposal_Evaluation.findMany({
+        where: {
+          project_id: projectId,
+          decision: {
+            in: decisionTargets.map(
+              (rule) => rule.to as 'Approved' | 'Rejected',
+            ),
+          },
+        },
+        select: { decision: true },
+      });
+      const decided = new Set(decisions.map((decision) => decision.decision));
+      rules = rules.filter((rule) =>
+        rule.to === 'Approved' || rule.to === 'Rejected'
+          ? decided.has(rule.to)
+          : true,
+      );
+    }
+
+    return rules.map((rule) => ({
+      toStatus: rule.to,
+      requiresJustification: rule.requiresJustification === true,
+    }));
   }
 
   /** F1-02: avisa a los administradores una sola vez por tramo de revision. */

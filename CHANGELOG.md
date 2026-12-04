@@ -106,6 +106,27 @@ de cierre de brechas, 2026-11-13; Sprints 2 a 5, 2026-11-14/15; Sprints 6/7,
 2026-11-16; US 3.2, 2026-11-18) y deudas conocidas detectadas al documentar
 el estado actual.
 
+### Corregido — Correcciones de proyectos y ciclo de vida (2026-12-03)
+
+- **Borradores ocultos para la administración general.** El rol
+  `ADMINISTRATOR` ya no ve proyectos en estado `Draft` ajenos en el detalle,
+  la búsqueda transversal, el dashboard/reportes ni las exportaciones. Las
+  reglas viven en `project-visibility.policy.ts` y se aplican de forma
+  consistente con BR-007; el equipo del proyecto sí conserva acceso a sus
+  propios borradores.
+- **Hitos solo en proyectos aprobados (RF-006).** `createMilestone` rechaza la
+  operación con el código `PROJECT_NOT_APPROVED` salvo que el proyecto esté en
+  `Approved` o `Active`. La interfaz oculta el formulario de alta en el resto
+  de estados y explica el motivo.
+- **Acciones de ciclo de vida en la interfaz (F1-02 / RF-003).** Nueva consulta
+  `projectAvailableTransitions`, que devuelve las transiciones válidas para el
+  rol y el estado actual a partir de la matriz `TRANSITION_RULES`. El detalle
+  del proyecto muestra botones para avanzar el estado y pide justificación
+  cuando la transición la exige.
+- **Archivado solo de proyectos publicados (RF-020).** `ProjectArchiveService`
+  omite con el motivo `not_published` cualquier proyecto cerrado que nunca
+  alcanzó `Proposed`; la interfaz traduce ese motivo a un mensaje claro.
+
 ### Añadido — Cierre SOA (2026-12-01) — versión propuesta `0.10.0`
 
 **Arquitectura y servicios**
