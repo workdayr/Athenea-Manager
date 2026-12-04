@@ -38,6 +38,16 @@ export function canRoleTransition(
   return rule !== null && rule.roles.includes(role);
 }
 
+/** Transiciones que la matriz permite a un rol desde el estado actual. */
+export function availableTransitionsFor(
+  role: string,
+  from: string,
+): TransitionRule[] {
+  return TRANSITION_RULES.filter(
+    (rule) => rule.from === from && rule.roles.includes(role),
+  );
+}
+
 export function requiresJustification(from: string, to: string): boolean {
   return findTransitionRule(from, to)?.requiresJustification === true;
 }

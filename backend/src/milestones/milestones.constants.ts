@@ -8,7 +8,15 @@ export const MILESTONE_ERROR_CODES = {
   INVALID_ASSIGNEE: 'INVALID_ASSIGNEE',
   MILESTONE_HAS_EVIDENCE: 'MILESTONE_HAS_EVIDENCE',
   PROJECT_ARCHIVED: 'PROJECT_ARCHIVED',
+  /** RF-006: solo se planifican hitos en proyectos aprobados y en ejecucion. */
+  PROJECT_NOT_APPROVED: 'PROJECT_NOT_APPROVED',
 } as const;
+
+/**
+ * Estados en los que el proyecto ya fue aprobado y admite planificacion de
+ * hitos. Un borrador o una propuesta aun en revision no tiene ejecucion.
+ */
+export const MILESTONE_CREATABLE_STATUSES = ['Approved', 'Active'] as const;
 
 export const MILESTONE_NAME_MAX_LENGTH = 150;
 export const MILESTONE_DELAY_DAYS_DEFAULT = 7;

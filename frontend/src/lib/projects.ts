@@ -120,6 +120,83 @@ export async function fetchProjectHistory(
   return result.data?.projectStatusHistory ?? [];
 }
 
+export interface AvailableTransition {
+  toStatus: string;
+  requiresJustification: boolean;
+}
+
+export interface ProjectTransitionResult {
+  projectId: number;
+  previousStatus: string;
+  newStatus: string;
+  transitionId: number;
+  changedAt: string;
+}
+
+const PROJECT_AVAILABLE_TRANSITIONS_QUERY = gql`
+  query ProjectAvailableTransitions($projectId: Int!) {
+    projectAvailableTransitions(projectId: $projectId) {
+      toStatus
+      requiresJustification
+    }
+  }
+`;
+
+const TRANSITION_PROJECT_STATUS_MUTATION = gql`
+  mutation TransitionProjectStatus(
+    $projectId: Int!
+    $toStatus: ProjectStatus!
+    $justification: String
+  ) {
+    transitionProjectStatus(
+      projectId: $projectId
+      toStatus: $toStatus
+      justification: $justification
+    ) {
+      projectId
+      previousStatus
+      newStatus
+      transitionId
+      changedAt
+    }
+  }
+`;
+
+export async function fetchAvailableTransitions(
+  projectId: number,
+): Promise<AvailableTransition[]> {
+  const result = await getApolloClient().query<{
+    projectAvailableTransitions: AvailableTransition[];
+  }>({
+    query: PROJECT_AVAILABLE_TRANSITIONS_QUERY,
+    variables: { projectId },
+    fetchPolicy: 'network-only',
+  });
+  return result.data?.projectAvailableTransitions ?? [];
+}
+
+export async function transitionProjectStatus(input: {
+  projectId: number;
+  toStatus: string;
+  justification?: string | null;
+}): Promise<ProjectTransitionResult> {
+  const result = await getApolloClient().mutate<{
+    transitionProjectStatus: ProjectTransitionResult;
+  }>({
+    mutation: TRANSITION_PROJECT_STATUS_MUTATION,
+    variables: {
+      projectId: input.projectId,
+      toStatus: input.toStatus,
+      justification: input.justification?.trim() || null,
+    },
+  });
+  const transition = result.data?.transitionProjectStatus;
+  if (!transition) {
+    throw new Error('El servidor no devolvio la transicion del proyecto.');
+  }
+  return transition;
+}
+
 export function projectErrorMessage(error: unknown): string {
   const message = (
     error as { graphQLErrors?: Array<{ message?: string }> }
@@ -131,4 +208,17 @@ export function projectErrorMessage(error: unknown): string {
     return error.message;
   }
   return 'No se pudo cargar el proyecto. Intenta de nuevo.';
+}
+
+export function transitionErrorMessage(error: unknown): string {
+  const message = (
+    error as { graphQLErrors?: Array<{ message?: string }> }
+  )?.graphQLErrors?.[0]?.message;
+  if (message) {
+    return message;
+  }
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  return 'No se pudo actualizar el estado del proyecto. Intenta de nuevo.';
 }

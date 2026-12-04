@@ -23,6 +23,7 @@ import { formatDate, STATUS_LABELS, type DashboardUser } from '@/lib/dashboard';
 import {
   archiveClosedProjects,
   archiveErrorMessage,
+  archiveOutcomeMessage,
   archiveProject,
   fetchArchiveAlerts,
   fetchArchivedProjects,
@@ -112,7 +113,7 @@ function AdminArchiveContent({ user }: { user: DashboardUser }) {
         setReloadKey((key) => key + 1);
       } else {
         toast.error(
-          `No se archivó: ${outcome.reason ?? outcome.error ?? outcome.status}.`,
+          archiveOutcomeMessage(outcome),
           'Archivado no completado',
         );
       }

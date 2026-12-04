@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ROLES } from '../auth/roles.constants.js';
 import {
+  availableTransitionsFor,
   canRoleTransition,
   isProjectStatus,
   isReviewSlaOverdue,
@@ -38,6 +39,28 @@ describe('project-lifecycle.policy (F1-02 / RF-003)', () => {
     expect(requiresJustification('Suspended', 'Active')).toBe(false);
     expect(validateJustification('   ', true)).not.toBeNull();
     expect(validateJustification('Suspension por falta de presupuesto', true)).toBeNull();
+  });
+
+  it('lista las transiciones que el rol puede ejecutar desde el estado actual', () => {
+    expect(
+      availableTransitionsFor(ROLES.PRINCIPAL_INVESTIGATOR, 'Draft').map(
+        (rule) => rule.to,
+      ),
+    ).toEqual(['Proposed']);
+
+    expect(
+      availableTransitionsFor(ROLES.COMMITTEE, 'Proposed').map(
+        (rule) => rule.to,
+      ),
+    ).toEqual(['Under_Review', 'Approved', 'Rejected']);
+
+    expect(
+      availableTransitionsFor(ROLES.ADMINISTRATOR, 'Completed').map(
+        (rule) => rule.to,
+      ),
+    ).toEqual(['Closed']);
+
+    expect(availableTransitionsFor(ROLES.STUDENT, 'Draft')).toEqual([]);
   });
 
   it('reconoce los estados del enum ProjectStatus', () => {

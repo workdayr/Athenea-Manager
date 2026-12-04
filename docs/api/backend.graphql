@@ -434,6 +434,11 @@ type ProjectTransitionResultGql {
   changedAt: DateTime!
 }
 
+type AvailableTransitionGql {
+  toStatus: ProjectStatus!
+  requiresJustification: Boolean!
+}
+
 type ProjectSlaScanResultGql {
   scanned: Int!
   notified: Int!
@@ -613,6 +618,7 @@ type Query {
   myProjects(page: Int, pageSize: Int, sortBy: String, sortDir: SortDirection): [ProjectGql!]!
   project(projectId: Int!): ProjectGql!
   activeProjectCount: Int!
+  projectAvailableTransitions(projectId: Int!): [AvailableTransitionGql!]!
   projectStatusHistory(projectId: Int!): [ProjectStatusTransitionGql!]!
   calls(status: CallStatus, page: Int, pageSize: Int, sortBy: String, sortDir: SortDirection): [CallGql!]!
   openCalls(page: Int, pageSize: Int, sortBy: String, sortDir: SortDirection): [CallGql!]!

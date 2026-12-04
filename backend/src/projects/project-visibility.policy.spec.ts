@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { ROLES } from '../auth/roles.constants.js';
 import {
   canViewConfidentialProject,
+  canViewDraftProject,
   confidentialProjectFilter,
+  draftProjectFilter,
 } from './project-visibility.policy.js';
 
 const coordinator = { id: 'u-coord', role: ROLES.COORDINATOR };
@@ -28,5 +30,23 @@ describe('project-visibility.policy (BR-007)', () => {
         { projectUsers: { some: { user_id: coordinator.id } } },
       ],
     });
+  });
+
+  it('solo el equipo ve un borrador; el administrador general no', () => {
+    expect(canViewDraftProject(administrator, false)).toBe(false);
+    expect(canViewDraftProject(administrator, true)).toBe(true);
+    expect(canViewDraftProject(pi, true)).toBe(true);
+    expect(canViewDraftProject(coordinator, false)).toBe(true);
+  });
+
+  it('oculta borradores ajenos solo al administrador general', () => {
+    expect(draftProjectFilter(administrator)).toEqual({
+      OR: [
+        { status: { not: 'Draft' } },
+        { projectUsers: { some: { user_id: administrator.id } } },
+      ],
+    });
+    expect(draftProjectFilter(coordinator)).toBeNull();
+    expect(draftProjectFilter(pi)).toBeNull();
   });
 });

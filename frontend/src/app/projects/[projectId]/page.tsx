@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { AuthedShell } from '@/components/dashboard/authed-shell';
 import { Icon } from '@/components/dashboard/icons';
+import { LifecycleActions } from '@/components/projects/lifecycle-actions';
 import { MilestonesPanel } from '@/components/projects/milestones-panel';
 import { TeamPanel } from '@/components/projects/team-panel';
 import { Alert } from '@/components/ui/alert';
@@ -223,6 +224,14 @@ function ProjectDetailContent({ user }: { user: DashboardUser }) {
   );
   const timelineReady = history !== null && versions !== null;
 
+  // Tras una transicion cambian el estado, el historial y los hitos: se
+  // recarga el detalle y se invalidan las caches locales de la pestana.
+  function refreshAfterTransition() {
+    setHistory(null);
+    setVersions(null);
+    setReloadKey((key) => key + 1);
+  }
+
   return (
     <div className="space-y-5">
       <Breadcrumbs
@@ -254,6 +263,13 @@ function ProjectDetailContent({ user }: { user: DashboardUser }) {
             <span className="rounded-full border border-line bg-white px-2.5 py-1 text-[11px] font-semibold text-ink">
               {STATUS_LABELS[project.status] ?? project.status}
             </span>
+            <LifecycleActions
+              key={project.status}
+              projectId={projectId}
+              status={project.status}
+              readOnly={project.isReadOnly}
+              onChanged={refreshAfterTransition}
+            />
             <ButtonLink
               href={`/projects/${projectId}/documents`}
               size="sm"
@@ -423,6 +439,7 @@ function ProjectDetailContent({ user }: { user: DashboardUser }) {
             projectId={projectId}
             canManage={canManage}
             currentUserId={user.id}
+            projectStatus={project.status}
             readOnly={project.isReadOnly}
           />
         )}

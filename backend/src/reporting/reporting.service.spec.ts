@@ -99,6 +99,16 @@ const { prismaMock } = vi.hoisted(() => {
       call_id: 2,
       pi: 'Dan Soto',
     },
+    {
+      project_id: 6,
+      title: 'Borrador privado en formulacion',
+      status: 'Draft',
+      start_date: new Date('2026-01-15T00:00:00.000Z'),
+      end_date: new Date('2026-12-15T00:00:00.000Z'),
+      budget_enabled: false,
+      call_id: 2,
+      pi: 'Elena Paz',
+    },
   ];
 
   const milestones: FakeMilestone[] = [
@@ -186,6 +196,7 @@ const { prismaMock } = vi.hoisted(() => {
     { project_id: 3, user_id: 'alice', project_role: 'Principal_Investigator' },
     { project_id: 4, user_id: 'carol', project_role: 'Principal_Investigator' },
     { project_id: 5, user_id: 'dan', project_role: 'Principal_Investigator' },
+    { project_id: 6, user_id: 'elena', project_role: 'Principal_Investigator' },
   ];
 
   const evaluations: FakeEvaluation[] = [
@@ -253,11 +264,38 @@ const { prismaMock } = vi.hoisted(() => {
     if (where.status?.in && !where.status.in.includes(project.status)) {
       return false;
     }
+    if (where.status?.not && project.status === where.status.not) {
+      return false;
+    }
     if (
       where.budget_enabled !== undefined &&
       project.budget_enabled !== where.budget_enabled
     ) {
       return false;
+    }
+    // Filtros de visibilidad (BR-007 / borradores) anidados en un `AND`:
+    // su `OR` no es la busqueda por titulo/PI sino condiciones estructurales.
+    if (Array.isArray(where.OR)) {
+      const isVisibilityFilter = where.OR.some(
+        (clause: any) =>
+          clause.is_confidential !== undefined ||
+          clause.status?.not !== undefined ||
+          clause.projectUsers?.some?.user_id !== undefined,
+      );
+      if (isVisibilityFilter) {
+        return where.OR.some((clause: any) => matchesProject(project, clause));
+      }
+    }
+    if (where.is_confidential === false) {
+      // Ningun proyecto del fixture es confidencial.
+      return true;
+    }
+    if (where.projectUsers?.some?.user_id) {
+      return projectUsers.some(
+        (member) =>
+          member.project_id === project.project_id &&
+          member.user_id === where.projectUsers.some.user_id,
+      );
     }
     if (where.OR) {
       const search = String(
@@ -586,8 +624,26 @@ describe('ReportingService (RF-008 / UC-009)', () => {
 
     expect(result.metrics.budget.spent).toBeNull();
     expect(result.metrics.budget.expenseCount).toBeNull();
-    expect(result.metrics.totalProjects).toBe(4);
+    expect(result.metrics.totalProjects).toBe(5);
     expect(prismaMock.expense.aggregate).not.toHaveBeenCalled();
+  });
+
+  it('el administrador general no ve borradores; el Comite si', async () => {
+    const admin = await service.coordinatorDashboard(ADMIN, { year: 2026 });
+    expect(admin.metrics.totalProjects).toBe(4);
+    expect(statusCount(admin, 'Draft')).toBe(0);
+    expect(
+      admin.projects.some((project) => project.projectId === 6),
+    ).toBe(false);
+
+    const committee = await service.coordinatorDashboard(COMMITTEE, {
+      year: 2026,
+    });
+    expect(committee.metrics.totalProjects).toBe(5);
+    expect(statusCount(committee, 'Draft')).toBe(1);
+    expect(
+      committee.projects.some((project) => project.projectId === 6),
+    ).toBe(true);
   });
 
   it('limita pageSize a 50 y page a 1', async () => {

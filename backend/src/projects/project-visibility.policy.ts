@@ -38,3 +38,34 @@ export function confidentialProjectFilter(
     ],
   };
 }
+
+/**
+ * Un borrador solo es visible para su equipo. Ni siquiera la administracion
+ * general puede consultarlo mientras no haya salido de `Draft`; una vez
+ * enviado, vuelve a aplicar la visibilidad institucional normal.
+ */
+export function canViewDraftProject(
+  viewer: ProjectViewer,
+  isTeamMember: boolean,
+): boolean {
+  return isTeamMember || viewer.role !== ROLES.ADMINISTRATOR;
+}
+
+/**
+ * Filtro Prisma para listados institucionales: el administrador general no
+ * ve borradores ajenos. Devuelve `null` para el resto de roles, que conservan
+ * el comportamiento actual.
+ */
+export function draftProjectFilter(
+  viewer: ProjectViewer,
+): Prisma.ProjectWhereInput | null {
+  if (viewer.role !== ROLES.ADMINISTRATOR) {
+    return null;
+  }
+  return {
+    OR: [
+      { status: { not: 'Draft' } },
+      { projectUsers: { some: { user_id: viewer.id } } },
+    ],
+  };
+}

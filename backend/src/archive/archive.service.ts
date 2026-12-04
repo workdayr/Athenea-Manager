@@ -22,7 +22,9 @@ import {
 export type ArchiveSkipReason =
   | 'not_found'
   | 'not_closed'
-  | 'already_archived';
+  | 'already_archived'
+  /** RF-020: el proyecto nunca salio de borrador (no fue publicado). */
+  | 'not_published';
 
 export type ArchiveOutcome =
   | {
@@ -204,6 +206,24 @@ export class ProjectArchiveService {
               status: 'skipped',
               projectId,
               reason: 'already_archived',
+            } as const;
+          }
+
+          // RF-020: solo se archivan proyectos que salieron de borrador. La
+          // unica transicion que abandona `Draft` es `Draft -> Proposed`, asi
+          // que su presencia demuestra que el proyecto fue publicado en el
+          // flujo institucional. Un proyecto rechazado antes de publicarse no
+          // califica para el archivo.
+          const publishedTransitions = await tx.project_Status_Transition.count(
+            {
+              where: { project_id: projectId, to_status: 'Proposed' },
+            },
+          );
+          if (publishedTransitions === 0) {
+            return {
+              status: 'skipped',
+              projectId,
+              reason: 'not_published',
             } as const;
           }
 
