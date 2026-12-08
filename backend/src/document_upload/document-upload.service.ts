@@ -25,6 +25,7 @@ import {
   validateEvidenceUpload,
 } from './document-upload.policy.js';
 import { requiresAnonymizationCertification } from '../projects/project-ethics.policy.js';
+import { opsFlags } from '../ops/flags.js';
 
 /** Error de dominio: se mapea a HTTP (DocumentsController) o GraphQL. */
 export class DocumentUploadError extends Error {
@@ -128,6 +129,25 @@ export async function uploadEvidenceDocument(
   ip: string,
   options: UploadEvidenceOptions = {},
 ): Promise<UploadEvidenceResult> {
+  // 0) Interruptores del panel /ops: bloquean la subida antes de tocar nada.
+  const flags = opsFlags();
+  if (!flags.storage) {
+    fail(
+      'STORAGE_DISABLED',
+      'El almacenamiento local esta desactivado; no se pueden subir archivos.',
+      503,
+      'file',
+    );
+  }
+  if (!flags.antivirus) {
+    fail(
+      'UPLOADS_BLOCKED',
+      'La subida de archivos esta bloqueada porque el antivirus esta desactivado.',
+      503,
+      'file',
+    );
+  }
+
   // 1) Membresia en el equipo (defensa en profundidad: el controller no usa @Roles).
   const membership = await prisma.project_User.findFirst({
     where: {

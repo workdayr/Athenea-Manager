@@ -1,6 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from 'react';
 import { useParams } from 'next/navigation';
 import { AuthedShell } from '@/components/dashboard/authed-shell';
 import { Icon } from '@/components/dashboard/icons';
@@ -18,12 +24,14 @@ import { Spinner } from '@/components/ui/spinner';
 import { TableShell, Td, Th } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast-provider';
 import { formatDate, type DashboardUser } from '@/lib/dashboard';
+import { uploadProjectDocument } from '@/lib/apollo-client';
 import {
   ALLOWED_EXTENSIONS,
   MAX_FILE_BYTES,
   uploadEvidenceDocument,
   uploadErrorMessage,
 } from '@/lib/document-upload';
+import { fetchProjectDetail } from '@/lib/projects';
 import {
   fetchProjectProducts,
   fetchProposalVersionState,
@@ -77,6 +85,15 @@ const REVIEW_TONES: Record<DocumentReviewStatus, BadgeTone> = {
   Rejected: 'danger',
 };
 
+/** Documentos de registro que solo se pueden subir mientras el proyecto está en Draft. */
+const REQUIRED_DOCUMENT_TYPES: ProjectDocumentType[] = [
+  'HYPOTHESIS',
+  'ABSTRACT',
+  'METHODOLOGY',
+  'RATIONALE',
+  'RESULTS',
+];
+
 /**
  * Expediente documental del proyecto.
  *
@@ -121,6 +138,7 @@ function DocumentsContent({ user }: { user: DashboardUser }) {
   const [reviewingId, setReviewingId] = useState<number | null>(null);
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
   const [certifying, setCertifying] = useState(false);
+  const [projectStatus, setProjectStatus] = useState<string | null>(null);
 
   // Cuando se llega desde una cita del asistente, el enlace incluye
   // #document-<id>; se resalta la fila correspondiente.
@@ -137,6 +155,14 @@ function DocumentsContent({ user }: { user: DashboardUser }) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+
+  // Subida de documentos de registro y aprobación de ética (no evidencia).
+  const [docUploadOpen, setDocUploadOpen] = useState(false);
+  const [newDocType, setNewDocType] =
+    useState<ProjectDocumentType>('HYPOTHESIS');
+  const [newDocFile, setNewDocFile] = useState<File | null>(null);
+  const [newDocError, setNewDocError] = useState<string | null>(null);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
 
   const [versionOpen, setVersionOpen] = useState(false);
   const [versionState, setVersionState] = useState<ProposalVersionState | null>(
@@ -164,6 +190,28 @@ function DocumentsContent({ user }: { user: DashboardUser }) {
   } | null>(null);
   const [certifyOpen, setCertifyOpen] = useState(false);
 
+  // Documentos que el PI todavía puede subir según el estado y el expediente.
+  const existingDocTypes = new Set(
+    (documents ?? []).map((document) => document.docType),
+  );
+  const uploadableDocTypes: ProjectDocumentType[] = [];
+  if (projectStatus === 'Draft') {
+    for (const docType of REQUIRED_DOCUMENT_TYPES) {
+      if (!existingDocTypes.has(docType)) {
+        uploadableDocTypes.push(docType);
+      }
+    }
+  }
+  if (
+    ['Draft', 'Proposed', 'Under_Review'].includes(projectStatus ?? '') &&
+    (ethics?.researchInvolvesHumans ||
+      ethics?.researchInvolvesAnimals ||
+      ethics?.usesSensitiveData) &&
+    !existingDocTypes.has('ETHICS_APPROVAL')
+  ) {
+    uploadableDocTypes.push('ETHICS_APPROVAL');
+  }
+
   const loadDocuments = useCallback(async () => {
     if (!validProjectId) {
       return;
@@ -188,6 +236,14 @@ function DocumentsContent({ user }: { user: DashboardUser }) {
       .then((info) => {
         if (active) {
           setEthics(info);
+        }
+      })
+      .catch(() => undefined);
+
+    fetchProjectDetail(projectId)
+      .then((project) => {
+        if (active) {
+          setProjectStatus(project.status);
         }
       })
       .catch(() => undefined);
@@ -398,6 +454,59 @@ function DocumentsContent({ user }: { user: DashboardUser }) {
         setUploadError(uploadErrorMessage(uploadFailure));
       } finally {
         setUploading(false);
+      }
+    })();
+  }
+
+  function handleUploadDocument(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!newDocFile) {
+      setNewDocError('Selecciona el PDF que quieres cargar.');
+      return;
+    }
+    if (
+      newDocFile.type !== 'application/pdf' &&
+      !newDocFile.name.toLowerCase().endsWith('.pdf')
+    ) {
+      setNewDocError('El archivo debe ser un PDF.');
+      return;
+    }
+    if (newDocFile.size > MAX_FILE_BYTES) {
+      setNewDocError('El archivo supera el máximo de 25 MB.');
+      return;
+    }
+    if (!uploadableDocTypes.includes(newDocType)) {
+      setNewDocError('Ese tipo documental ya no está disponible.');
+      return;
+    }
+    void (async () => {
+      setUploadingDoc(true);
+      try {
+        await uploadProjectDocument(
+          String(projectId),
+          newDocType.toLowerCase(),
+          newDocFile,
+        );
+        toast.success(
+          newDocType === 'ETHICS_APPROVAL'
+            ? 'El Comité de Ética ya puede revisar la aprobación del proyecto.'
+            : 'El documento quedó registrado en el expediente.',
+          newDocType === 'ETHICS_APPROVAL'
+            ? 'Aprobación de ética cargada'
+            : 'Documento cargado',
+        );
+        setNewDocFile(null);
+        setNewDocError(null);
+        setDocUploadOpen(false);
+        await loadDocuments();
+        const refreshed = await fetchProjectDetail(projectId).catch(() => null);
+        if (refreshed) {
+          setProjectStatus(refreshed.status);
+        }
+      } catch (uploadFailure: unknown) {
+        setNewDocError(uploadErrorMessage(uploadFailure));
+      } finally {
+        setUploadingDoc(false);
       }
     })();
   }

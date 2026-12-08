@@ -13,6 +13,7 @@ import {
   resolveEmailOutboxMaxAttempts,
 } from './notifications.constants.js';
 import { EmailService } from './email.service.js';
+import { opsFlags } from '../ops/flags.js';
 
 interface OutboxRow {
   email_id: number;
@@ -75,6 +76,10 @@ export class EmailOutboxScheduler implements OnModuleInit, OnModuleDestroy {
   }
 
   private async run(trigger: string): Promise<void> {
+    if (!opsFlags().email) {
+      this.logger.debug(`Outbox (${trigger}): correo desactivado desde /ops.`);
+      return;
+    }
     if (this.running) {
       this.logger.debug(`Outbox (${trigger}): ejecucion anterior en curso.`);
       return;

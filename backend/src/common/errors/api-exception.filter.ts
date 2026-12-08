@@ -97,12 +97,29 @@ function normalize(exception: unknown): NormalizedError {
  * F4: convierte cualquier excepcion REST en el cuerpo de error comun
  * (`code`, `message`, `field`, `requestId`) sin filtrar stacktraces.
  * Las respuestas que ya empezaron a transmitirse (streams) se dejan intactas.
+ *
+ * En contextos no HTTP (GraphQL) no existe request/response de Express:
+ * el filtro registra el error real y lo devuelve para que Apollo lo
+ * formatee, en lugar de fallar al leer `request.method`.
  */
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger('ApiException');
 
-  catch(exception: unknown, host: ArgumentsHost): void {
+  catch(exception: unknown, host: ArgumentsHost): unknown {
+    // GraphQL (y cualquier contexto no HTTP): se registra el error real y
+    // se deja que Apollo lo formatee.
+    if (host.getType<string>() !== 'http') {
+      const { status, code } = normalize(exception);
+      if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+        this.logger.error(
+          `GraphQL respondio ${status} (${code})`,
+          exception instanceof Error ? exception.stack : undefined,
+        );
+      }
+      return exception;
+    }
+
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     if (response.headersSent) {
