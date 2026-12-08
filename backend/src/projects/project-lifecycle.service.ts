@@ -419,7 +419,12 @@ export class ProjectLifecycleService {
       (member) => member.user_id === user.id,
     );
     const isInstitutional = (
-      [ROLES.ADMINISTRATOR, ROLES.COORDINATOR, ROLES.COMMITTEE] as string[]
+      [
+        ROLES.ADMINISTRATOR,
+        ROLES.COORDINATOR,
+        ROLES.COMMITTEE,
+        ROLES.ETHICS_COMMITTEE,
+      ] as string[]
     ).includes(user.role);
     if (!isMember && !isInstitutional) {
       fail(
@@ -476,7 +481,12 @@ export class ProjectLifecycleService {
       (member) => member.user_id === user.id,
     );
     const isInstitutional = (
-      [ROLES.ADMINISTRATOR, ROLES.COORDINATOR, ROLES.COMMITTEE] as string[]
+      [
+        ROLES.ADMINISTRATOR,
+        ROLES.COORDINATOR,
+        ROLES.COMMITTEE,
+        ROLES.ETHICS_COMMITTEE,
+      ] as string[]
     ).includes(user.role);
     if (!isMember && !isInstitutional) {
       fail(

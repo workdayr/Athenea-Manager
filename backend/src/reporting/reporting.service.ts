@@ -508,7 +508,8 @@ export class ReportingService {
     filtersInput?: ReportFiltersInput | null,
   ): Promise<CoordinatorDashboardGql> {
     const filters = normalizeFilters(filtersInput);
-    const includeBudget = user.role !== 'COMMITTEE';
+    const includeBudget =
+      user.role !== 'COMMITTEE' && user.role !== 'ETHICS_COMMITTEE';
     const startedAt = Date.now();
 
     try {
@@ -567,7 +568,8 @@ export class ReportingService {
     filtersInput?: ReportFiltersInput | null,
   ): Promise<StatisticalReportGql> {
     const filters = normalizeFilters(filtersInput);
-    const includeBudget = user.role !== 'COMMITTEE';
+    const includeBudget =
+      user.role !== 'COMMITTEE' && user.role !== 'ETHICS_COMMITTEE';
     const startedAt = Date.now();
 
     try {

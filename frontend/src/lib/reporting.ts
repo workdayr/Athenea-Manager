@@ -263,7 +263,7 @@ export function buildDashboardKpis(
       caption: `Del ciclo ${year}`,
       icon: 'grid',
       chips: statusChips(metrics),
-      roles: ['ADMINISTRATOR', 'COORDINATOR', 'COMMITTEE'],
+      roles: ['ADMINISTRATOR', 'COORDINATOR', 'COMMITTEE', 'ETHICS_COMMITTEE'],
     },
     {
       id: 'productivity',
@@ -277,7 +277,7 @@ export function buildDashboardKpis(
         suffix: `${metrics.productivity.productsPerActiveProject.toFixed(1)} prod/proy.`,
         percent: metrics.productivity.completionRate,
       },
-      roles: ['ADMINISTRATOR', 'COORDINATOR', 'COMMITTEE'],
+      roles: ['ADMINISTRATOR', 'COORDINATOR', 'COMMITTEE', 'ETHICS_COMMITTEE'],
     },
     {
       id: 'risk',
@@ -289,11 +289,15 @@ export function buildDashboardKpis(
         metrics.productivity.milestonesDelayed > 0
           ? 'Alerta automatizada (Cron > 7 días). Revisa el seguimiento de hitos.'
           : undefined,
-      roles: ['ADMINISTRATOR', 'COORDINATOR', 'COMMITTEE'],
+      roles: ['ADMINISTRATOR', 'COORDINATOR', 'COMMITTEE', 'ETHICS_COMMITTEE'],
     },
   ];
 
-  if (role !== 'COMMITTEE' && metrics.budget.spent !== null) {
+  if (
+    role !== 'COMMITTEE' &&
+    role !== 'ETHICS_COMMITTEE' &&
+    metrics.budget.spent !== null
+  ) {
     kpis.push({
       id: 'budget',
       label: 'Presupuesto ejercido I+D',

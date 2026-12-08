@@ -54,6 +54,7 @@ const ROLE_LABELS: Record<AssignableRole, string> = {
   PRINCIPAL_INVESTIGATOR: 'Investigador Principal',
   COORDINATOR: 'Coordinador / Evaluador',
   COMMITTEE: 'Comité de Evaluación',
+  ETHICS_COMMITTEE: 'Comité de Ética',
   ADMINISTRATOR: 'Administrador',
 };
 

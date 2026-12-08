@@ -8,6 +8,7 @@ import {
   type ReviewDecisionValue,
 } from './document-review.constants.js';
 import {
+  canReviewDocument,
   isReviewDecision,
   isReviewableDocument,
   isReviewerRole,
@@ -56,7 +57,7 @@ export async function reviewProjectDocument(
   if (!isReviewerRole(user.role)) {
     fail(
       DOCUMENT_REVIEW_ERROR_CODES.FORBIDDEN,
-      'Solo la Administracion o la Coordinacion pueden revisar documentos (BR-003).',
+      'Solo la Administracion, la Coordinacion o el Comite de Etica pueden revisar documentos (BR-003).',
       403,
     );
   }
@@ -106,6 +107,14 @@ export async function reviewProjectDocument(
       DOCUMENT_REVIEW_ERROR_CODES.NOT_REVIEWABLE,
       'Solo el informe final (results) y la aprobacion de etica requieren revision administrativa (BR-003).',
       409,
+      'documentId',
+    );
+  }
+  if (!canReviewDocument(user.role, String(document.doc_type))) {
+    fail(
+      DOCUMENT_REVIEW_ERROR_CODES.FORBIDDEN,
+      'El Comite de Etica solo puede aprobar o rechazar la aprobacion de etica (BR-006).',
+      403,
       'documentId',
     );
   }

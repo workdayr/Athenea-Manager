@@ -87,6 +87,9 @@ enum Role {
   PRINCIPAL_INVESTIGATOR
   COORDINATOR
   COMMITTEE
+  // F1-11 / BR-006: revisa la aprobacion de etica de proyectos con seres
+  // humanos, animales o datos sensibles. No emite dictamen cientifico.
+  ETHICS_COMMITTEE
   ADMINISTRATOR
 }
 

@@ -472,6 +472,7 @@ const INSTITUTIONAL_PROJECT_ROLES = [
   ROLES.ADMINISTRATOR,
   ROLES.COORDINATOR,
   ROLES.COMMITTEE,
+  ROLES.ETHICS_COMMITTEE,
 ] as const;
 
 /** Estados en los que aun se pueden corregir las banderas de investigacion. */

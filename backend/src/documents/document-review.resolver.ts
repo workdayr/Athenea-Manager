@@ -33,14 +33,15 @@ function toGraphQLError(error: unknown): never {
 }
 
 /**
- * F1-11 / BR-003: revision administrativa del informe final y de la
- * aprobacion de etica. Aprueban Administracion y Coordinacion.
+ * F1-11 / BR-003 + BR-006: revision administrativa del informe final y de
+ * la aprobacion de etica. Administracion y Coordinacion revisan ambos; el
+ * Comite de Etica revisa unicamente la aprobacion de etica.
  */
 @Resolver(() => ProjectDocumentGql)
 @UseGuards(SessionGuard, RolesGuard)
 export class DocumentReviewResolver {
   @Mutation(() => ProjectDocumentGql)
-  @Roles(ROLES.ADMINISTRATOR, ROLES.COORDINATOR)
+  @Roles(ROLES.ADMINISTRATOR, ROLES.COORDINATOR, ROLES.ETHICS_COMMITTEE)
   async reviewProjectDocument(
     @Args('projectId', { type: () => Int }) projectId: number,
     @Args('documentId', { type: () => Int }) documentId: number,

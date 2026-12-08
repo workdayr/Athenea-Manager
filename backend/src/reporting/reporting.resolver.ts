@@ -49,7 +49,12 @@ export class ReportingResolver {
   constructor(private readonly reportingService: ReportingService) {}
 
   @Query(() => CoordinatorDashboardGql)
-  @Roles(ROLES.ADMINISTRATOR, ROLES.COORDINATOR, ROLES.COMMITTEE)
+  @Roles(
+    ROLES.ADMINISTRATOR,
+    ROLES.COORDINATOR,
+    ROLES.COMMITTEE,
+    ROLES.ETHICS_COMMITTEE,
+  )
   async coordinatorDashboard(
     @Args('filters', {
       type: () => ReportFiltersInput,
@@ -66,7 +71,12 @@ export class ReportingResolver {
   }
 
   @Query(() => StatisticalReportGql)
-  @Roles(ROLES.ADMINISTRATOR, ROLES.COORDINATOR, ROLES.COMMITTEE)
+  @Roles(
+    ROLES.ADMINISTRATOR,
+    ROLES.COORDINATOR,
+    ROLES.COMMITTEE,
+    ROLES.ETHICS_COMMITTEE,
+  )
   async statisticalReport(
     @Args('filters', {
       type: () => ReportFiltersInput,

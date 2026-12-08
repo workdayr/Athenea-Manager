@@ -956,6 +956,9 @@ function roleScopeLabel(role: DashboardUser['role']): string {
   if (role === 'COMMITTEE') {
     return 'Comité (sin presupuesto)';
   }
+  if (role === 'ETHICS_COMMITTEE') {
+    return 'Comité de Ética (sin presupuesto)';
+  }
   if (role === 'COORDINATOR') {
     return 'Coordinación';
   }

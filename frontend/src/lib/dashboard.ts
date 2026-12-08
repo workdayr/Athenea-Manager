@@ -14,6 +14,7 @@ export type PlatformRole =
   | 'ADMINISTRATOR'
   | 'COORDINATOR'
   | 'COMMITTEE'
+  | 'ETHICS_COMMITTEE'
   | 'PRINCIPAL_INVESTIGATOR'
   | 'STUDENT';
 
@@ -28,6 +29,7 @@ export const ROLE_LABELS: Record<PlatformRole, string> = {
   ADMINISTRATOR: 'Administrador',
   COORDINATOR: 'Coordinador / Evaluador',
   COMMITTEE: 'Comité de Evaluación',
+  ETHICS_COMMITTEE: 'Comité de Ética',
   PRINCIPAL_INVESTIGATOR: 'Investigador Principal',
   STUDENT: 'Miembro del Equipo',
 };
@@ -37,6 +39,7 @@ export const INSTITUTIONAL_ROLES: PlatformRole[] = [
   'ADMINISTRATOR',
   'COORDINATOR',
   'COMMITTEE',
+  'ETHICS_COMMITTEE',
 ];
 
 export function isInstitutionalRole(role: PlatformRole): boolean {
@@ -49,6 +52,7 @@ export function toPlatformRole(value: unknown): PlatformRole {
     'ADMINISTRATOR',
     'COORDINATOR',
     'COMMITTEE',
+    'ETHICS_COMMITTEE',
     'PRINCIPAL_INVESTIGATOR',
     'STUDENT',
   ];
@@ -75,6 +79,7 @@ const EVERYONE: PlatformRole[] = [
   'ADMINISTRATOR',
   'COORDINATOR',
   'COMMITTEE',
+  'ETHICS_COMMITTEE',
   'PRINCIPAL_INVESTIGATOR',
   'STUDENT',
 ];
@@ -103,6 +108,14 @@ export const NAV_ITEMS: NavItem[] = [
     icon: 'evaluation',
     href: '/proposal-evaluation',
     roles: ['COMMITTEE', 'COORDINATOR'],
+  },
+  {
+    id: 'etica',
+    label: 'Revisión de Ética',
+    subtitle: 'Aprobaciones de ética pendientes',
+    icon: 'shield',
+    href: '/ethics-review',
+    roles: ['ETHICS_COMMITTEE', 'ADMINISTRATOR', 'COORDINATOR'],
   },
   {
     id: 'conflictos',

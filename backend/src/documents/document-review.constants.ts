@@ -25,7 +25,15 @@ export type ReviewDecisionValue = (typeof REVIEW_DECISIONS)[number];
 export const DOCUMENT_REVIEWER_ROLES = [
   'ADMINISTRATOR',
   'COORDINATOR',
+  'ETHICS_COMMITTEE',
 ] as const;
+
+/**
+ * F1-11 / BR-006: el Comite de Etica solo revisa la aprobacion de etica.
+ * El informe final (`results`) sigue siendo competencia de Administracion
+ * y Coordinacion.
+ */
+export const ETHICS_REVIEWER_ROLE = 'ETHICS_COMMITTEE';
 
 /** Longitud maxima de las notas de revision. */
 export const REVIEW_NOTES_MAX_LENGTH = 2000;

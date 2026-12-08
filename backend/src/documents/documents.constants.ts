@@ -43,6 +43,7 @@ export const INSTITUTIONAL_ROLES = [
   'ADMINISTRATOR',
   'COORDINATOR',
   'COMMITTEE',
+  'ETHICS_COMMITTEE',
 ] as const;
 
 /** Codigos de error propios de la configuracion de visibilidad. */

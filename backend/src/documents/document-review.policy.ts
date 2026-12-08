@@ -1,5 +1,6 @@
 import {
   DOCUMENT_REVIEWER_ROLES,
+  ETHICS_REVIEWER_ROLE,
   REVIEWABLE_DOCUMENT_TYPES,
   REVIEW_DECISIONS,
   REVIEW_NOTES_MAX_LENGTH,
@@ -16,6 +17,21 @@ export function isReviewableDocument(docType: string): boolean {
 
 export function isReviewerRole(role: string): boolean {
   return (DOCUMENT_REVIEWER_ROLES as readonly string[]).includes(role);
+}
+
+/**
+ * F1-11 / BR-006: matriz rol x tipo documental.
+ * - Administracion y Coordinacion revisan informe final y etica.
+ * - Comite de Etica revisa unicamente la aprobacion de etica.
+ */
+export function canReviewDocument(role: string, docType: string): boolean {
+  if (!isReviewableDocument(docType)) {
+    return false;
+  }
+  if (role === ETHICS_REVIEWER_ROLE) {
+    return docType === 'ethics_approval';
+  }
+  return role === 'ADMINISTRATOR' || role === 'COORDINATOR';
 }
 
 export function isReviewDecision(value: unknown): value is ReviewDecisionValue {

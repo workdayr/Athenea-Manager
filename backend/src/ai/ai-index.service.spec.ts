@@ -90,7 +90,12 @@ describe('AiIndexService.processPending (F2-08 / SOA)', () => {
       '/v1/index',
       expect.objectContaining({
         visibility: 'shared',
-        roleAccess: ['COORDINATOR', 'ADMINISTRATOR', 'COMMITTEE'],
+        roleAccess: [
+          'COORDINATOR',
+          'ADMINISTRATOR',
+          'COMMITTEE',
+          'ETHICS_COMMITTEE',
+        ],
       }),
     );
   });

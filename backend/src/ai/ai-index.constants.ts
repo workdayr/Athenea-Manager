@@ -14,6 +14,7 @@ export const AI_ADMIN_ROLES = [
   'COORDINATOR',
   'ADMINISTRATOR',
   'COMMITTEE',
+  'ETHICS_COMMITTEE',
 ] as const;
 
 /** Etiquetas legibles para las citas del asistente. */

@@ -12,8 +12,8 @@ import {
 } from '../common/pagination/pagination.policy.js';
 import { visibilityChangeAuditAction } from './documents.constants.js';
 import {
+  canReviewDocument,
   isReviewableDocument,
-  isReviewerRole,
 } from './document-review.policy.js';
 import {
   canManageVisibility,
@@ -105,7 +105,7 @@ export function toView(
 }
 
 function canReviewFor(user: AuthenticatedUser, docType: string): boolean {
-  return isReviewerRole(user.role) && isReviewableDocument(docType);
+  return canReviewDocument(user.role, docType);
 }
 
 function canChangeFor(

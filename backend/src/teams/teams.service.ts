@@ -66,6 +66,7 @@ const INSTITUTIONAL_READERS: string[] = [
   ROLES.ADMINISTRATOR,
   ROLES.COORDINATOR,
   ROLES.COMMITTEE,
+  ROLES.ETHICS_COMMITTEE,
 ];
 
 async function loadProject(projectId: number): Promise<ProjectWithTeam> {

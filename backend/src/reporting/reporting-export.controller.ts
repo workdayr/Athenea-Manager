@@ -32,7 +32,12 @@ import {
   renderStatisticalReportPdf,
 } from './reporting.export.pdf.js';
 
-const EXPORT_ROLES = ['ADMINISTRATOR', 'COORDINATOR', 'COMMITTEE'];
+const EXPORT_ROLES = [
+  'ADMINISTRATOR',
+  'COORDINATOR',
+  'COMMITTEE',
+  'ETHICS_COMMITTEE',
+];
 const MAX_EXPORT_PAGES = 100;
 
 type ExportFormat = 'csv' | 'pdf';

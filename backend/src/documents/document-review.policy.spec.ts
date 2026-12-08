@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ROLES } from '../auth/roles.constants.js';
 import {
+  canReviewDocument,
   isReviewableDocument,
   isReviewDecision,
   isReviewerRole,
@@ -15,11 +16,23 @@ describe('document-review.policy (F1-11 / BR-003)', () => {
     expect(isReviewableDocument('evidence')).toBe(false);
   });
 
-  it('revisan Administracion y Coordinacion', () => {
+  it('revisan Administracion, Coordinacion y Comite de Etica', () => {
     expect(isReviewerRole(ROLES.ADMINISTRATOR)).toBe(true);
     expect(isReviewerRole(ROLES.COORDINATOR)).toBe(true);
+    expect(isReviewerRole(ROLES.ETHICS_COMMITTEE)).toBe(true);
     expect(isReviewerRole(ROLES.COMMITTEE)).toBe(false);
     expect(isReviewerRole(ROLES.PRINCIPAL_INVESTIGATOR)).toBe(false);
+  });
+
+  it('el Comite de Etica solo revisa la aprobacion de etica (BR-006)', () => {
+    expect(canReviewDocument(ROLES.ETHICS_COMMITTEE, 'ethics_approval')).toBe(
+      true,
+    );
+    expect(canReviewDocument(ROLES.ETHICS_COMMITTEE, 'results')).toBe(false);
+    expect(canReviewDocument(ROLES.ADMINISTRATOR, 'results')).toBe(true);
+    expect(canReviewDocument(ROLES.COORDINATOR, 'ethics_approval')).toBe(true);
+    expect(canReviewDocument(ROLES.COMMITTEE, 'ethics_approval')).toBe(false);
+    expect(canReviewDocument(ROLES.ETHICS_COMMITTEE, 'methodology')).toBe(false);
   });
 
   it('solo acepta Approved o Rejected como decision', () => {

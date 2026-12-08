@@ -111,6 +111,7 @@ describe('permisos', () => {
     expect(isInstitutionalRole('ADMINISTRATOR')).toBe(true);
     expect(isInstitutionalRole('COORDINATOR')).toBe(true);
     expect(isInstitutionalRole('COMMITTEE')).toBe(true);
+    expect(isInstitutionalRole('ETHICS_COMMITTEE')).toBe(true);
     expect(isInstitutionalRole('PRINCIPAL_INVESTIGATOR')).toBe(false);
     expect(isInstitutionalRole('STUDENT')).toBe(false);
   });

@@ -106,7 +106,9 @@ function DocumentsContent({ user }: { user: DashboardUser }) {
 
   const isPrincipalInvestigator = user.role === 'PRINCIPAL_INVESTIGATOR';
   const isReviewer =
-    user.role === 'ADMINISTRATOR' || user.role === 'COORDINATOR';
+    user.role === 'ADMINISTRATOR' ||
+    user.role === 'COORDINATOR' ||
+    user.role === 'ETHICS_COMMITTEE';
 
   const [documents, setDocuments] = useState<ProjectDocument[] | null>(null);
   const [documentsError, setDocumentsError] = useState<string | null>(null);
