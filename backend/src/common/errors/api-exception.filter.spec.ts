@@ -7,6 +7,7 @@ import { ApiExceptionFilter } from './api-exception.filter.js';
 
 function createHost(request: Record<string, unknown>, response: Record<string, unknown>) {
   return {
+    getType: () => 'http',
     switchToHttp: () => ({
       getRequest: () => request,
       getResponse: () => response,

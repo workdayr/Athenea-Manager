@@ -105,6 +105,21 @@ export function isRequiredDocumentType(
 }
 
 /**
+ * RF-016 / BR-006: un documento ya adjuntado no admite duplicados. La unica
+ * excepcion es la aprobacion de etica rechazada, que el PI puede reenviar para
+ * una nueva revision (el historico anterior se conserva).
+ */
+export function canAttachProjectDocument(
+  docType: string,
+  latest: { review_status: string } | null,
+): boolean {
+  if (latest === null) {
+    return true;
+  }
+  return docType === 'ethics_approval' && latest.review_status === 'Rejected';
+}
+
+/**
  * RF-016: valida que el buffer sea un PDF real por Magic Numbers (%PDF-)
  * y que respete el limite de 25 MB por archivo.
  */
