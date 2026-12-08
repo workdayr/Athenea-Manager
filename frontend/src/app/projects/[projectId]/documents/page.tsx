@@ -3,7 +3,6 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
   useState,
   type FormEvent,
 } from 'react';
@@ -194,6 +193,31 @@ function DocumentsContent({ user }: { user: DashboardUser }) {
   const existingDocTypes = new Set(
     (documents ?? []).map((document) => document.docType),
   );
+  // La aprobación de ética puede reenviarse si el Comité de Ética la rechazó:
+  // el documento anterior se conserva como histórico (BR-006).
+  const latestEthicsDocument = (documents ?? [])
+    .filter((document) => document.docType === 'ETHICS_APPROVAL')
+    .reduce<ProjectDocument | null>(
+      (latest, current) =>
+        latest === null || current.version > latest.version ? current : latest,
+      null,
+    );
+  const ethicsApprovalRejected =
+    latestEthicsDocument?.reviewStatus === 'Rejected';
+  const ethicsApprovalApproved =
+    latestEthicsDocument?.reviewStatus === 'Approved';
+  const researchRequiresEthics =
+    Boolean(ethics?.researchInvolvesHumans) ||
+    Boolean(ethics?.researchInvolvesAnimals) ||
+    Boolean(ethics?.usesSensitiveData);
+  const ethicsWorkflowStatus =
+    projectStatus !== null &&
+    ['Draft', 'Proposed', 'Under_Review'].includes(projectStatus);
+  const ethicsApprovalUploadable =
+    ethicsWorkflowStatus &&
+    researchRequiresEthics &&
+    (latestEthicsDocument === null || ethicsApprovalRejected);
+
   const uploadableDocTypes: ProjectDocumentType[] = [];
   if (projectStatus === 'Draft') {
     for (const docType of REQUIRED_DOCUMENT_TYPES) {
@@ -202,13 +226,7 @@ function DocumentsContent({ user }: { user: DashboardUser }) {
       }
     }
   }
-  if (
-    ['Draft', 'Proposed', 'Under_Review'].includes(projectStatus ?? '') &&
-    (ethics?.researchInvolvesHumans ||
-      ethics?.researchInvolvesAnimals ||
-      ethics?.usesSensitiveData) &&
-    !existingDocTypes.has('ETHICS_APPROVAL')
-  ) {
+  if (ethicsApprovalUploadable) {
     uploadableDocTypes.push('ETHICS_APPROVAL');
   }
 
@@ -458,6 +476,17 @@ function DocumentsContent({ user }: { user: DashboardUser }) {
     })();
   }
 
+  function openDocUpload(preferred?: ProjectDocumentType) {
+    const nextType =
+      preferred && uploadableDocTypes.includes(preferred)
+        ? preferred
+        : (uploadableDocTypes[0] ?? 'ETHICS_APPROVAL');
+    setNewDocType(nextType);
+    setNewDocFile(null);
+    setNewDocError(null);
+    setDocUploadOpen(true);
+  }
+
   function handleUploadDocument(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!newDocFile) {
@@ -661,6 +690,16 @@ function DocumentsContent({ user }: { user: DashboardUser }) {
             >
               Ver proyecto
             </ButtonLink>
+            {isPrincipalInvestigator && uploadableDocTypes.length > 0 && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => openDocUpload()}
+                leadingIcon={<Icon name="doc" className="h-4 w-4" />}
+              >
+                Subir documento
+              </Button>
+            )}
             <Button
               size="sm"
               onClick={() => setUploadOpen(true)}
@@ -698,6 +737,78 @@ function DocumentsContent({ user }: { user: DashboardUser }) {
           {ethics.anonymizationCertified &&
             ethics.anonymizationCertifiedAt &&
             ` Certificada el ${formatDate(ethics.anonymizationCertifiedAt)}.`}
+        </Alert>
+      )}
+
+      {researchRequiresEthics && ethicsWorkflowStatus && (
+        <Alert
+          tone={
+            ethicsApprovalRejected
+              ? 'danger'
+              : ethicsApprovalApproved
+                ? 'success'
+                : latestEthicsDocument
+                  ? 'info'
+                  : 'warning'
+          }
+          title={
+            ethicsApprovalRejected
+              ? 'Aprobación de ética rechazada'
+              : ethicsApprovalApproved
+                ? 'Aprobación de ética validada'
+                : latestEthicsDocument
+                  ? 'Aprobación de ética en revisión'
+                  : 'Falta la aprobación de ética'
+          }
+          action={
+            isPrincipalInvestigator && ethicsApprovalUploadable ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => openDocUpload('ETHICS_APPROVAL')}
+              >
+                {latestEthicsDocument ? 'Volver a subir' : 'Adjuntar'}
+              </Button>
+            ) : undefined
+          }
+        >
+          {ethicsApprovalRejected ? (
+            <>
+              El Comité de Ética rechazó «{latestEthicsDocument?.fileName ?? 'el documento'}».
+              {latestEthicsDocument?.reviewNotes && (
+                <span className="mt-1 block font-medium">
+                  Motivo: {latestEthicsDocument.reviewNotes}
+                </span>
+              )}
+              {isPrincipalInvestigator && (
+                <span className="mt-1 block">
+                  Corrige la observación y envía una nueva versión para revisión.
+                </span>
+              )}
+            </>
+          ) : ethicsApprovalApproved ? (
+            <>
+              «{latestEthicsDocument?.fileName ?? 'El documento'}» fue validado por
+              el Comité de Ética
+              {latestEthicsDocument?.reviewedAt
+                ? ` el ${formatDate(latestEthicsDocument.reviewedAt)}`
+                : ''}
+              . El proyecto puede continuar su ciclo de aprobación.
+            </>
+          ) : latestEthicsDocument ? (
+            <>
+              «{latestEthicsDocument.fileName ?? 'El documento'}» se cargó el{' '}
+              {formatDate(latestEthicsDocument.uploadedAt)} y espera la decisión
+              del Comité de Ética. El proyecto no podrá aprobarse hasta que se
+              valide.
+            </>
+          ) : (
+            <>
+              La investigación involucra seres humanos, animales o datos
+              sensibles. El Investigador Principal debe adjuntar el documento
+              emitido por el Comité de Ética (IRB) para que pueda revisarse.
+            </>
+          )}
         </Alert>
       )}
 
@@ -788,7 +899,11 @@ function DocumentsContent({ user }: { user: DashboardUser }) {
                 ) : (
                   <Button
                     size="sm"
-                    onClick={() => setUploadOpen(true)}
+                    onClick={() =>
+                      isPrincipalInvestigator && uploadableDocTypes.length > 0
+                        ? openDocUpload()
+                        : setUploadOpen(true)
+                    }
                     leadingIcon={<Icon name="arrowUpRight" className="h-4 w-4" />}
                   >
                     Subir el primer documento
@@ -1099,6 +1214,113 @@ function DocumentsContent({ user }: { user: DashboardUser }) {
           </ul>
         )}
       </section>
+
+      {/* Subir documento de registro / aprobación de ética */}
+      <Modal
+        open={docUploadOpen}
+        onClose={() => {
+          if (uploadingDoc) {
+            return;
+          }
+          setDocUploadOpen(false);
+          setNewDocError(null);
+        }}
+        title={
+          newDocType === 'ETHICS_APPROVAL'
+            ? 'Adjuntar aprobación de ética'
+            : 'Subir documento del proyecto'
+        }
+        description={
+          newDocType === 'ETHICS_APPROVAL'
+            ? 'Solo PDF, hasta 25 MB. El Comité de Ética recibirá el aviso y revisará el documento antes de aprobar el proyecto.'
+            : 'Solo PDF, hasta 25 MB. El documento se comparte con la administración y queda en el expediente.'
+        }
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setDocUploadOpen(false);
+                setNewDocError(null);
+              }}
+              disabled={uploadingDoc}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              form="upload-project-document-form"
+              loading={uploadingDoc}
+            >
+              {uploadingDoc ? 'Subiendo y analizando…' : 'Subir documento'}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="upload-project-document-form"
+          onSubmit={handleUploadDocument}
+          className="space-y-4"
+          noValidate
+        >
+          {newDocError && (
+            <Alert tone="danger" title="No se pudo subir el documento">
+              {newDocError}
+            </Alert>
+          )}
+
+          <Select
+            id="project-document-type"
+            label="Tipo documental"
+            value={newDocType}
+            hint={
+              newDocType === 'ETHICS_APPROVAL'
+                ? 'Documento emitido por el Comité de Ética (IRB).'
+                : 'Documento de registro que forma parte de la propuesta.'
+            }
+            onChange={(event) => {
+              setNewDocType(event.target.value as ProjectDocumentType);
+              setNewDocError(null);
+            }}
+          >
+            {uploadableDocTypes.map((docType) => (
+              <option key={docType} value={docType}>
+                {documentTypeLabel(docType)}
+              </option>
+            ))}
+          </Select>
+
+          <div>
+            <label
+              htmlFor="project-document-file"
+              className="mb-1.5 block text-[13px] font-medium text-ink"
+            >
+              Archivo PDF<span className="ml-1 text-danger" aria-hidden="true">*</span>
+            </label>
+            <input
+              id="project-document-file"
+              type="file"
+              accept=".pdf,application/pdf"
+              onChange={(event) => {
+                const file = event.target.files?.[0] ?? null;
+                setNewDocFile(file);
+                setNewDocError(
+                  file && file.size > MAX_FILE_BYTES
+                    ? 'El archivo supera el máximo de 25 MB.'
+                    : null,
+                );
+              }}
+              aria-invalid={newDocError ? true : undefined}
+              className="block w-full rounded-lg border border-line-strong bg-white text-[12px] text-muted file:mr-3 file:border-0 file:border-r file:border-line file:bg-surface-2 file:px-3 file:py-2.5 file:text-[12px] file:font-medium file:text-ink hover:file:bg-brand-50"
+            />
+            {newDocFile && !newDocError && (
+              <p className="mt-1.5 text-xs text-muted">
+                {newDocFile.name} · {formatFileSize(newDocFile.size)}
+              </p>
+            )}
+          </div>
+        </form>
+      </Modal>
 
       {/* Subir evidencia */}
       <Modal
@@ -1606,6 +1828,13 @@ function DocumentRow({
             <span className="text-[10.5px] text-muted">
               por {document.reviewerName}
             </span>
+          )}
+
+          {document.reviewNotes && (
+            <p className="max-w-[230px] rounded-md bg-surface-2 px-2 py-1 text-[10.5px] leading-snug text-ink">
+              <span className="font-semibold">Notas: </span>
+              {document.reviewNotes}
+            </p>
           )}
 
           {isReviewer && document.canReview && (

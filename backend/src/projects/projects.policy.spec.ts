@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canAttachProjectDocument,
   exceedsProjectQuota,
   hasReachedProjectLimit,
   isActiveProjectStatus,
@@ -81,5 +82,33 @@ describe('documentos (RF-002 / RF-016)', () => {
   it('aplica la cuota de 500 MB por proyecto', () => {
     expect(exceedsProjectQuota(400 * 1024 * 1024, 200 * 1024 * 1024)).toBe(true);
     expect(exceedsProjectQuota(400 * 1024 * 1024, 50 * 1024 * 1024)).toBe(false);
+  });
+});
+
+describe('reenvio de documentos (RF-016 / BR-006)', () => {
+  it('acepta el primer documento cuando no hay uno previo', () => {
+    expect(canAttachProjectDocument('hypothesis', null)).toBe(true);
+    expect(canAttachProjectDocument('ethics_approval', null)).toBe(true);
+  });
+
+  it('bloquea duplicados de documentos de registro', () => {
+    expect(
+      canAttachProjectDocument('methodology', { review_status: 'Approved' }),
+    ).toBe(false);
+    expect(
+      canAttachProjectDocument('methodology', { review_status: 'Rejected' }),
+    ).toBe(false);
+  });
+
+  it('solo permite reenviar la aprobacion de etica cuando fue rechazada', () => {
+    expect(
+      canAttachProjectDocument('ethics_approval', { review_status: 'Rejected' }),
+    ).toBe(true);
+    expect(
+      canAttachProjectDocument('ethics_approval', { review_status: 'Pending' }),
+    ).toBe(false);
+    expect(
+      canAttachProjectDocument('ethics_approval', { review_status: 'Approved' }),
+    ).toBe(false);
   });
 });

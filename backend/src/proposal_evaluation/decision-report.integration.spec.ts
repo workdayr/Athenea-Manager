@@ -215,7 +215,7 @@ describe.skipIf(!dbReady)('Dictamen PDF (integración, F1-10)', () => {
     expect(ready.file_id).toBeTruthy();
 
     const pdf = docsStore.get(ready.file_id as string);
-    expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
+    expect(pdf?.subarray(0, 4).toString()).toBe('%PDF');
 
     const download = await getDecisionReportForDownload(
       pi,

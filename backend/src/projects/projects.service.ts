@@ -2,6 +2,7 @@ import { ROLES } from '../auth/roles.constants.js';
 import { enqueueAiIndexJob } from '../ai/ai-index.enqueue.js';
 import { submitProposalToCall } from '../calls/calls.service.js';
 import { prisma } from '../db/prisma.js';
+import { notifyRole } from '../notifications/notifications.service.js';
 import {
   deleteDocumentFile,
   DocumentsServiceError,
@@ -19,6 +20,7 @@ import {
   REQUIRED_DOCUMENT_TYPES,
 } from './projects.constants.js';
 import {
+  canAttachProjectDocument,
   exceedsProjectQuota,
   hasReachedProjectLimit,
   isRequiredDocumentType,
@@ -314,10 +316,14 @@ export async function uploadProjectDocument(
     );
   }
 
-  const duplicate = await prisma.projectDocument.findFirst({
+  const latestExisting = await prisma.projectDocument.findFirst({
     where: { project_id: projectId, doc_type: docType as DocType },
+    orderBy: { version: 'desc' },
   });
-  if (duplicate) {
+  // BR-006: si el Comite de Etica rechazo la aprobacion, el PI puede subir una
+  // nueva version para revision. El resto de duplicados se corrige mediante
+  // la revision de propuesta.
+  if (!canAttachProjectDocument(docType, latestExisting)) {
     fail(
       PROJECT_ERROR_CODES.CONFLICT,
       'Este documento ya fue adjuntado. Usa la revision de propuesta para reemplazarlo.',
@@ -325,6 +331,9 @@ export async function uploadProjectDocument(
       'docType',
     );
   }
+  const nextDocumentVersion = latestExisting
+    ? latestExisting.version + 1
+    : 1;
   const pdfIssue = validatePdfUpload(file.buffer, file.size);
   if (pdfIssue) {
     const tooLarge = file.size > 25 * 1024 * 1024;
@@ -366,7 +375,7 @@ export async function uploadProjectDocument(
           visibility: 'Shared_with_administration',
           file_id: stored.fileId,
           mime_type: stored.contentType,
-          version: 1,
+          version: nextDocumentVersion,
           file_name: file.originalname,
           file_size: file.size,
         },
@@ -387,6 +396,20 @@ export async function uploadProjectDocument(
           source_ip: ip,
         },
       });
+
+      // BR-006: el Comite de Etica recibe el aviso (in-app + correo encolado)
+      // en cuanto el PI adjunta o reenvia la aprobacion de etica.
+      if (isEthicsApproval) {
+        await notifyRole(tx, ROLES.ETHICS_COMMITTEE, {
+          type: 'Decision',
+          title:
+            nextDocumentVersion > 1
+              ? 'Aprobacion de etica reenviada para revision'
+              : 'Nueva aprobacion de etica para revisar',
+          message: `El proyecto "${project.title}" ha recibido la aprobacion de etica (v${nextDocumentVersion}). Revisala antes de aprobar el proyecto.`,
+          link: '/ethics-review',
+        });
+      }
 
       if (isRequired && status === 'Draft') {
         const requiredCount = await tx.projectDocument.count({
